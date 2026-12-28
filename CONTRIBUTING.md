@@ -14,4 +14,7 @@ and the text from the Messages tab. Remove serial numbers and calibration data y
    - Instrument drivers must never send a command that writes to the instrument.
    - Write drivers from public documentation or observed serial traffic, not from decompiled software.
 
+**Publishing a release.** Set the version in `src/pylog3/__init__.py`, add its section to
+`CHANGELOG.md`, push to `main`, then push a matching tag such as `v0.2.0`. GitHub tests, builds and publishes the zip.
+
 Contributions are accepted under the project's license, GPL-3.0-only.

@@ -1,0 +1,63 @@
+name: Release
+
+# A version tag such as v0.1.0 builds, tests and publishes a release.
+# A change to the build files on main does the same without publishing.
+on:
+  push:
+    tags: ["v*"]
+    branches: [main]
+    paths:
+      - .github/workflows/release.yml
+      - scripts/**
+      - PyLog3.spec
+      - requirements.lock
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write  # to publish the release
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+      - name: Check the tag, version and changelog agree
+        run: |
+          $version = python -c "import sys; sys.path.insert(0, 'src'); import pylog3; print(pylog3.__version__)"
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -ne "v$version") {
+            throw "Tag $env:GITHUB_REF_NAME does not match version $version"
+          }
+          $log = Get-Content CHANGELOG.md -Raw
+          if ($log -notmatch "(?ms)^## $([regex]::Escape($version)) [^\n]*\n(.*?)(?=^## |\z)") {
+            throw "CHANGELOG.md has no section for $version"
+          }
+          $Matches[1].Trim() | Set-Content notes.md
+          "VERSION=$version" >> $env:GITHUB_ENV
+      - name: Install
+        run: scripts/setup.ps1
+      - name: Test and build
+        run: scripts/build.ps1
+      - name: Show self-test results
+        if: always()
+        run: Get-ChildItem "$env:TEMP\pylog3-build\selftest-*\result.json" -ErrorAction Ignore | Get-Content
+      - name: Publish
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $zip = "dist/PyLog3-$env:VERSION-windows-x64.zip"
+          @"
+
+          **To install:** download ``PyLog3-$env:VERSION-windows-x64.zip`` below, extract it and run ``PyLog3.exe``. It needs 64-bit Windows 10 or 11. The program is not code-signed, so Windows may show a warning the first time.
+
+          SHA-256: ``$((Get-FileHash $zip -Algorithm SHA256).Hash)``
+          "@ | Add-Content notes.md
+          gh release create $env:GITHUB_REF_NAME $zip --repo $env:GITHUB_REPOSITORY --verify-tag --title "PyLog3 $env:VERSION" --notes-file notes.md
+          if ($LASTEXITCODE) { throw 'Publishing failed' }
