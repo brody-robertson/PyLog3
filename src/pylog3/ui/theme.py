@@ -74,7 +74,7 @@ def build_themes(scale: float) -> None:
         dpg.mvThemeCol_FrameBgHovered: HOVER, dpg.mvThemeCol_FrameBgActive: HOVER,
         dpg.mvThemeCol_TitleBg: PANEL, dpg.mvThemeCol_TitleBgActive: FIELD,
         dpg.mvThemeCol_Button: FIELD, dpg.mvThemeCol_ButtonHovered: HOVER,
-        dpg.mvThemeCol_ButtonActive: BORDER, dpg.mvThemeCol_Header: FIELD,
+        dpg.mvThemeCol_ButtonActive: BORDER, dpg.mvThemeCol_Header: (24, 92, 108),
         dpg.mvThemeCol_HeaderHovered: HOVER, dpg.mvThemeCol_HeaderActive: HOVER,
         dpg.mvThemeCol_Tab: PANEL, dpg.mvThemeCol_TabHovered: HOVER, dpg.mvThemeCol_TabActive: FIELD,
         dpg.mvThemeCol_CheckMark: CYAN, dpg.mvThemeCol_Text: TEXT, dpg.mvThemeCol_Separator: BORDER,

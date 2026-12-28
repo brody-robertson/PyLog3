@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 brody-robertson
 # SPDX-License-Identifier: GPL-3.0-only
-"""Export one calibration event from the database to CSV or XLSX."""
+"""Export one calibration event from the database to CSV, XLSX or a PDF report."""
 
 import csv
 import os
@@ -10,6 +10,7 @@ from pathlib import Path
 from openpyxl import Workbook
 
 from pylog3.services.logger import COLUMNS, format_row
+from pylog3.services.report import write_report
 from pylog3.services.store import Store
 
 NUMERIC = {"cal_event", "elapsed_s", "pressure", "raw_psi", "tare_psi"}
@@ -38,7 +39,9 @@ def export(store: Store, event_id: int, target: Path) -> Path:
     target = unique_path(target)
     partial = target.with_name(target.name + ".partial")
     try:
-        if target.suffix.lower() == ".xlsx":
+        if target.suffix.lower() == ".pdf":
+            write_report(store, event, partial)
+        elif target.suffix.lower() == ".xlsx":
             _to_xlsx(event, rows, partial)
         else:
             with partial.open("w", newline="", encoding="utf-8") as out:

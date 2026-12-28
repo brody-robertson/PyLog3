@@ -28,6 +28,7 @@ def run(folder: Path) -> int:
         app.on_connect()
         yield 1.5
         checks["connected"] = app.state is LinkState.CONNECTED and app.latest is not None
+        checks["stats_wait"] = app.stats.count == 0 and app.stats.average is None and app.stats.rate is None
         app.on_new_event()
         checks["name_required"] = not app.logger.active
         dpg.set_value("test_name", "Self test")
@@ -54,13 +55,20 @@ def run(folder: Path) -> int:
         app.on_log()
         yield 0.7
         rows = [list(app.store.samples(n, app.store.event(n)["row_count"])) for n in (1, 2)]
+        checks["stats_match_log"] = app.stats.count == len(rows[1])
         checks["events_split"] = len(app.store.events()) == 2 and rows[1][0][3] == 0 and len(rows[1]) > 20
         times = [r[3] for r in rows[0]]
         checks["rows_complete"] = abs(len(times) - (times[-1] / 0.1 + 1)) <= 1
-        app.start_export(1, folder / "export", ".xlsx")
+        app.on_select(None, None, 1)
+        checks["pick_event"] = app.selected == 1 and "#1 " in dpg.get_value("export_status")
+        app.start_export(app.selected, folder / "export", ".xlsx")
         yield 1.5
         exports = list(folder.glob("export*.xlsx"))
         checks["xlsx"] = bool(exports) and load_workbook(exports[-1])["Data 1"].max_row == len(times) + 1
+        app.start_export(app.selected, folder / "report", ".pdf")
+        yield 1
+        reports = list(folder.glob("report*.pdf"))
+        checks["report"] = bool(reports) and reports[-1].read_bytes().startswith(b"%PDF")
         app.on_connect()
         yield 1
         checks["disconnected"] = app.state is LinkState.DISCONNECTED and app.acq is None
@@ -81,7 +89,7 @@ def run(folder: Path) -> int:
                 dpg.stop_dearpygui()
 
     app.run(on_frame)
-    passed = len(checks) == 9 and all(checks.values())
+    passed = len(checks) == 13 and all(checks.values())
     result = {"passed": passed, "fps": round(frames / (time.monotonic() - started), 1), "checks": checks}
     (folder / "result.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
     return 0 if passed else 1

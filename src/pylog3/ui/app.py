@@ -3,6 +3,7 @@
 """Main-thread controller. Worker threads only put items on self.inbox."""
 
 import logging
+import os
 import queue
 import sqlite3
 import threading
@@ -57,6 +58,7 @@ class App:
         self._plot_dirty = self._text_dirty = True
         self._plot_due = self._text_due = 0.0
         self.selected: int | None = None  # cal event chosen for export
+        self.open_report = False  # show the next finished report in the PDF viewer
         self._table_rows = -1
         self.scale = 1.0
 
@@ -134,12 +136,12 @@ class App:
                 item = self.inbox.get_nowait()
             except queue.Empty:
                 return
-            if isinstance(item, Sample):
-                self._sample(item)
+            if item[0] == "sample":
+                self._sample(*item[1:])
             else:
                 getattr(self, f"_got_{item[0]}")(*item[1:])
 
-    def _sample(self, s: Sample) -> None:
+    def _sample(self, s: Sample, event_id: int | None) -> None:
         if self.origin is None:
             self.origin = s
         t = s.mono - self.origin.mono
@@ -152,7 +154,9 @@ class App:
         else:
             self.latest = s
             self.history.add(t, s.raw_psi)
-            self.stats.add(s.mono, s.raw_psi - self.tare)
+            # A reading still queued from the previous event does not count for this one.
+            logged = event_id is not None and event_id == self.logger.event.id
+            self.stats.add(s.mono, s.raw_psi - self.tare, logged)
         self._plot_dirty = self._text_dirty = True
 
     def _got_link(self, state: LinkState, text: str, identity: Identity | None) -> None:
@@ -213,7 +217,13 @@ class App:
             self.alert(f"Export failed: {error}")
         else:
             self.say(f"Exported {path}")
-            dpg.set_value("selected", f"Exported {path.name}")
+            dpg.set_value("export_status", f"Saved {path.name}")
+            if self.open_report:
+                try:
+                    os.startfile(path)
+                except OSError:  # no PDF viewer; the file is still saved
+                    log.warning("Could not open %s", path, exc_info=True)
+        self.open_report = False
         self.refresh_controls()
 
     # ---------------------------------------------------------------- callbacks
@@ -277,8 +287,7 @@ class App:
 
     def _from_worker(self, sample: Sample) -> None:
         """Acquisition thread: log first, independent of the UI."""
-        self.logger.submit(sample)
-        self.inbox.put(sample)
+        self.inbox.put(("sample", sample, self.logger.submit(sample)))
 
     def _new_session(self) -> None:
         self.history.clear()
@@ -392,29 +401,35 @@ class App:
         except (sqlite3.Error, OSError) as exc:
             self.alert(f"Cannot use the database {self.store.path}: {exc}")
             return
+        if self.selected is None and events:
+            self.selected = events[0]["id"]  # newest
         dpg.delete_item("events", children_only=True, slot=1)
         for e in events:
             instrument = f"{e['model']} {e['serial']}"
             with dpg.table_row(parent="events"):
                 dpg.add_selectable(label=str(e["id"]), tag=f"event_{e['id']}", span_columns=True, user_data=e["id"],
                                    callback=self.on_select, default_value=e["id"] == self.selected)
+                dpg.add_text(event_time(e))
                 dpg.add_text(e["name"])
-                dpg.add_text(e["started"][:19].replace("T", " "))
                 dpg.add_text(f"{e['row_count']:,}", tag=f"event_rows_{e['id']}")
                 dpg.add_text(e["operator"])
                 dpg.add_text(instrument)
-        self._show_selected()
+        self._guard(self._show_selected)
 
     def on_select(self, sender, app_data, user_data) -> None:
         self.selected = user_data
         for row in dpg.get_item_children("events", 1):
             item = dpg.get_item_children(row, 1)[0]
             dpg.set_value(item, dpg.get_item_user_data(item) == user_data)
-        self._show_selected()
+        self._guard(self._show_selected)
         self.refresh_controls()
 
     def _show_selected(self) -> None:
-        dpg.set_value("selected", f"Selected: Cal Event {self.selected}" if self.selected else "Select an event to export")
+        text = "No cal events yet"
+        if self.selected:
+            event = self.store.event(self.selected)
+            text = f"Selected: #{event['id']}  {event_time(event)}"
+        dpg.set_value("export_status", text)
 
     def on_export_dialog(self, sender, app_data, user_data) -> None:
         try:
@@ -430,7 +445,9 @@ class App:
     def on_export(self, sender, app_data, user_data) -> None:
         target = Path(app_data["file_path_name"])
         self.settings.export_folder = str(target.parent)
-        self.start_export(user_data, target, "." + sender_name(sender).removeprefix("dlg_"))
+        suffix = "." + sender_name(sender).removeprefix("dlg_")
+        self.open_report = suffix == ".pdf"
+        self.start_export(user_data, target, suffix)
 
     def start_export(self, event_id: int, target: Path, suffix: str) -> None:
         if target.suffix.lower() != suffix:
@@ -484,8 +501,8 @@ class App:
             "tare": not logging_on and not idle, "untare": not logging_on,
             "new_event": self.state is LinkState.CONNECTED,
             "log": logging_on or (self.state is LinkState.CONNECTED and self.logger.event is not None),
-            "export_csv": self.selected is not None and "export" not in self.busy,
-            "export_xlsx": self.selected is not None and "export" not in self.busy,
+            **dict.fromkeys(("export_pdf", "export_csv", "export_xlsx"),
+                            self.selected is not None and "export" not in self.busy),
         }
         for tag, value in enabled.items():
             dpg.configure_item(tag, enabled=value)
@@ -567,6 +584,10 @@ class App:
                 unit = self.settings.unit
                 text = f"{clock:%H:%M:%S}.{clock.microsecond // 1000:03d}  {t:.2f} s  {units.fmt(psi - self.tare, unit)} {unit}"
         dpg.set_value("hover", text)
+
+
+def event_time(event) -> str:
+    return event["started"][:19].replace("T", " ")
 
 
 def sender_name(sender) -> str:

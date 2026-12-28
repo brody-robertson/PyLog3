@@ -11,6 +11,7 @@ calibration events in SQLite and exports to CSV/XLSX.
 - Large live readout, statistics, rate of change and software tare
 - Real-time plot with a hover readout
 - Numbered calibration events, each exportable to CSV or XLSX
+- One-page PDF report with a graph and statistics
 - Survives a cable unplug: reconnects and records the gap
 - Simulation Mode, so you can try everything without hardware
 - One portable `.exe`, with its database beside it
@@ -58,12 +59,17 @@ its ADT226Ex or ADT227Ex. Do not use one with a PC in a hazardous area.
 
 - **New Cal Event** ends the current event and starts logging into a new, numbered one. Pressed while logging, it
   switches between two readings, so nothing is lost. Statistics restart with each event.
+- Average, rate, sample count and elapsed time cover logged readings only. Minimum and maximum are always live.
 - **Stop Logging / Start Logging** pauses and resumes the same event. Unit and tare can be changed while stopped;
   every reading keeps the ones used at the time.
 - Operator and notes are saved when the event starts.
 - An event belongs to one module. A different module, or a restart of PyLog3, needs a new event.
-- To export, pick an event on the **Cal Events** tab and press **Export CSV** or **Export XLSX**. The XLSX also has a
-  sheet with the operator, notes and instrument details. Events can be exported while logging.
+- To report or export, open the **Cal Events** tab, click an event (each shows its start date and time) and press:
+  - **Create Report** for a one-page landscape PDF with the test details, a graph, and the maximum, minimum, average, start and
+    end pressures. It opens when it is ready.
+  - **Export CSV** or **Export XLSX** for every reading. The XLSX also has a sheet with the operator, notes and
+    instrument details.
+- Events can be reported and exported while logging.
 
 ## Your data
 
@@ -103,7 +109,7 @@ powershell -ExecutionPolicy Bypass -File scripts\build.ps1
 |---|---|
 | `src/pylog3/core` | Units, statistics and plot history |
 | `src/pylog3/drivers` | Additel 161 protocol and simulator |
-| `src/pylog3/services` | Polling, SQLite storage and export |
+| `src/pylog3/services` | Polling, SQLite storage, export and PDF reports |
 | `src/pylog3/ui` | Dear PyGui window |
 
 To support another instrument, write a class with the methods in `drivers/base.py` and create it in

@@ -5,6 +5,7 @@ import sqlite3
 import threading
 import time
 import tracemalloc
+import zlib
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -18,6 +19,7 @@ from pylog3.drivers.base import LinkError, ReadTimeout
 from pylog3.services.acquisition import Acquisition
 from pylog3.services.exporter import export, export_name
 from pylog3.services.logger import COLUMNS, EventLogger
+from pylog3.services.report import summarize, ticks
 from pylog3.services.store import Store
 
 WALL = datetime(2026, 1, 2, tzinfo=timezone.utc)
@@ -87,6 +89,42 @@ def test_event_is_stored_and_exported(store, tmp_path):
     assert sheet.max_row == 5 and sheet["D2"].data_type == "n" and sheet["D3"].value is None
     assert sheet["H2"].data_type == "s" and not list(tmp_path.glob("*.partial"))
     assert export_name(store.event(1)) == "CalEvent0001_Hydro_1_a_20260102_030405"
+
+
+def test_report(store, tmp_path):
+    logger = EventLogger(store, lambda *m: None)
+    odd = {**DETAILS, "name": "Test (1) \\ \u6e2c", "notes": "long " * 300, "simulated": True}
+    logger.new_event(odd, 10.0, "bar")
+    with pytest.raises(ValueError, match="no readings"):
+        export(store, 1, tmp_path / "empty.pdf")
+    for i, psi in enumerate([110, 10, None, 510, 210]):
+        logger.submit(sample(i, psi, "GAP: no reply" if psi is None else "OK"))
+    logger.stop()
+    logger.resume(0.0, "PSI")
+    logger.submit(sample(600, 40.0))  # after a pause of about a minute
+    assert logger.close(5)
+
+    s = summarize(store.samples(1, 6))
+    assert (s.count, s.gaps, s.paused, s.first, s.last) == (5, 1, True, 100, 40)
+    assert s.minimum[1] == 0 and s.maximum == (pytest.approx(0.3), 500)
+    assert s.average == pytest.approx((100 + 0 + 500 + 200 + 40) / 5)
+    assert (s.unit, s.units, s.tares) == ("PSI", ["bar", "PSI"], [10.0, 0.0])
+    assert sum(v != v for v in s.history.view(0)[1]) == 2  # the line breaks twice
+
+    data = export(store, 1, tmp_path / "r.pdf").read_bytes()
+    assert data.startswith(b"%PDF-1.4") and data.endswith(b"%%EOF\n") and data.count(b" 0 obj") == 7
+    start = int(data.split(b"startxref\n")[1].split()[0])
+    offsets = [int(line[:10]) for line in data[start:].splitlines()[3:10]]
+    assert data[start:].startswith(b"xref") and all(data[o:].startswith(b"%d 0 obj" % n) for n, o in enumerate(offsets, 1))
+    text = zlib.decompress(data.split(b"stream\n")[1].split(b"\nendstream")[0]).decode("latin-1")
+    assert r"(Test \(1\) \\ ?)" in text and "SIMULATED DATA" in text and "(500.00)" in text
+    assert not list(tmp_path.glob("*.partial"))
+
+
+def test_report_ticks():
+    assert ticks(-2400, 32400, 7) == [0, 5000, 10000, 15000, 20000, 25000, 30000]
+    assert ticks(0, 1, 5) == pytest.approx([0, 0.2, 0.4, 0.6, 0.8, 1.0])
+    assert len(ticks(14.6, 14.7, 7)) >= 4
 
 
 def test_new_event_while_logging_loses_nothing(store):

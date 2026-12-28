@@ -16,6 +16,7 @@ dist/
 *.db-wal
 *.db-shm
 CalEvent*.csv
+CalEvent*.pdf
 CalEvent*.xlsx
 *.partial
 *.log

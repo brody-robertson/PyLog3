@@ -5,6 +5,7 @@
 First public release.
 
 - Finds Additel 161 transducers on USB serial ports, with automatic baud rate and unit.
+- One-page PDF report of any calibration event, with a graph and statistics.
 - Live readout, statistics, software tare and a real-time plot.
 - Calibration events stored in SQLite, with export to CSV and XLSX.
 - Reconnects after a cable unplug and records the gap.

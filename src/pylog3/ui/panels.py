@@ -44,7 +44,7 @@ def build(app) -> None:
                     dpg.add_input_text(tag="messages", multiline=True, readonly=True, width=-1, height=-1)
                 with dpg.tab(label="About"):
                     dpg.add_text(ABOUT, wrap=0)
-    for tag, title in (("dlg_csv", "Export CSV"), ("dlg_xlsx", "Export XLSX")):
+    for tag, title in (("dlg_pdf", "Create Report"), ("dlg_csv", "Export CSV"), ("dlg_xlsx", "Export XLSX")):
         with dpg.file_dialog(tag=tag, label=title, show=False, modal=True, callback=app.on_export,
                              width=px(760), height=px(460), cancel_callback=lambda: None):
             dpg.add_file_extension("." + tag.removeprefix("dlg_"))
@@ -134,13 +134,13 @@ def _table(px) -> None:
 def _events(app, px) -> None:
     with dpg.tab(label="Cal Events", tag="tab_events"):
         with dpg.group(horizontal=True):
-            dpg.add_input_text(tag="search", hint="Search number, name, operator, serial", width=px(270), callback=app.refresh_events)
-            dpg.add_button(label="Export CSV", tag="export_csv", user_data="dlg_csv", callback=app.on_export_dialog)
-            dpg.add_button(label="Export XLSX", tag="export_xlsx", user_data="dlg_xlsx", callback=app.on_export_dialog)
-            dpg.add_text("", tag="selected", color=theme.MUTED)
+            dpg.add_input_text(tag="search", hint="Search events", width=px(150), callback=app.refresh_events)
+            for kind, label in (("pdf", "Create Report"), ("csv", "Export CSV"), ("xlsx", "Export XLSX")):
+                dpg.add_button(label=label, tag=f"export_{kind}", user_data=f"dlg_{kind}", callback=app.on_export_dialog)
+            dpg.add_text("", tag="export_status", color=theme.MUTED)
         with dpg.table(tag="events", header_row=True, scrollY=True, freeze_rows=1, borders_innerH=True,
                        policy=dpg.mvTable_SizingStretchProp, height=-1):
-            for name, weight in (("Event", 0.6), ("Test name", 2), ("Started", 1.6), ("Rows", 0.8),
+            for name, weight in (("Event", 0.6), ("Started", 1.6), ("Test name", 2), ("Rows", 0.8),
                                  ("Operator", 1.2), ("Instrument", 1.8)):
                 dpg.add_table_column(label=name, init_width_or_weight=weight)
 

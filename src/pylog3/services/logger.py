@@ -81,10 +81,13 @@ class EventLogger:
             self._setup = (tare_psi, unit)
             self.active = True
 
-    def submit(self, sample: Sample) -> None:
+    def submit(self, sample: Sample) -> int | None:
+        """Returns the id of the event the sample was logged to, if any."""
         with self._lock:
-            if self.active:
-                self._queue.put((self.event, *self._setup, sample))
+            if not self.active:
+                return None
+            self._queue.put((self.event, *self._setup, sample))
+            return self.event.id
 
     def stop(self) -> None:
         """Queued readings are still saved."""

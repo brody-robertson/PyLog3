@@ -30,6 +30,21 @@ def test_stats_and_slope():
     assert s.rate is None and s.count == 50
 
 
+def test_average_rate_and_count_cover_logged_readings_only():
+    s = SessionStats()
+    s.add(0, 900, logged=False)
+    s.add(1, 100, logged=False)
+    assert (s.minimum, s.maximum) == (100, 900)
+    assert (s.average, s.rate, s.count, s.elapsed) == (None, None, 0, 0)
+    s.add(2, 10)
+    s.add(3, 20)
+    assert (s.average, s.rate, s.count, s.elapsed) == (15, 10, 2, 1)
+    s.add(4, 500, logged=False)  # logging stopped
+    assert (s.average, s.rate, s.count, s.elapsed) == (15, None, 2, 1)
+    s.add(9, 30)  # resumed: no rate across the pause
+    assert (s.average, s.rate, s.count) == (20, None, 3)
+
+
 def test_slope_with_polling_slower_than_window():
     s = SessionStats(slope_window=2)
     for i in range(4):

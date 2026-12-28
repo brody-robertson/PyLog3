@@ -4,7 +4,10 @@ from collections import deque
 
 
 class SessionStats:
-    """Running statistics on tared PSI values."""
+    """Running statistics on tared PSI values.
+
+    Minimum and maximum follow every reading. The rest cover logged readings only.
+    """
 
     def __init__(self, slope_window: float = 2.0):
         self.slope_window = slope_window
@@ -18,13 +21,16 @@ class SessionStats:
         self._first = self._last = 0.0
         self._recent: deque[tuple[float, float]] = deque()
 
-    def add(self, mono: float, psi: float) -> None:
+    def add(self, mono: float, psi: float, logged: bool = True) -> None:
+        self.minimum = psi if self.minimum is None else min(self.minimum, psi)
+        self.maximum = psi if self.maximum is None else max(self.maximum, psi)
+        if not logged:
+            self._recent.clear()  # no rate, and none across a pause
+            return
         if self.count == 0:
             self._first = mono
-            self.minimum = self.maximum = self.average = psi
+            self.average = psi
         else:
-            self.minimum = min(self.minimum, psi)
-            self.maximum = max(self.maximum, psi)
             self.average += (psi - self.average) / (self.count + 1)
         self.count += 1
         self._last = mono
