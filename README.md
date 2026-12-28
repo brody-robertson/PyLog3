@@ -1,0 +1,121 @@
+# PyLog3
+
+Windows desktop app for real-time pressure logging and graphing with Additel 161 transducers. Stores
+calibration events in SQLite and exports to CSV/XLSX.
+
+![PyLog3 logging a simulated 30,000 psi test](docs/screenshot.png)
+
+*Simulated data.*
+
+- Finds connected transducers by itself, including baud rate and unit
+- Large live readout, statistics, rate of change and software tare
+- Real-time plot with a hover readout
+- Numbered calibration events, each exportable to CSV or XLSX
+- Survives a cable unplug: reconnects and records the gap
+- Simulation Mode, so you can try everything without hardware
+- One portable `.exe`, with its database beside it
+
+> **Status: beta.** PyLog3 has been tested with one real ADT161 (firmware DPS-EX V00.00.00.13), at close to zero
+> pressure. Check it against a trusted reference before relying on it. It is not a safety device: never use it
+> as the only way to monitor a pressurized system.
+
+## Install
+
+Download the zip from the [Releases page](https://github.com/brody-robertson/PyLog3/releases), extract it to a folder you can write to (not
+`Program Files`) and run `PyLog3.exe`. It needs 64-bit Windows 10 or 11, and no Python.
+
+The `.exe` is not code-signed, so Windows SmartScreen may warn the first time.
+
+## Try it without hardware
+
+1. Leave **Simulation Mode** ticked and press **Connect**. A 0-30,000 psi test runs in a loop.
+2. Enter a test name and press **New Cal Event**. Logging starts at once.
+3. Tick **Simulate faults** before connecting to see timeouts and unplugs handled.
+
+Simulated rows always have `SIMULATED` in the `source` column.
+
+## Connect an Additel 161
+
+1. Connect the module with its USB cable, and close any other program that uses it.
+2. Untick **Simulation Mode**. PyLog3 lists only the transducers that answer, by serial number. After plugging in
+   another module, press **Scan Ports**.
+3. Press **Connect**.
+
+**The scan** asks every USB serial port for an Additel serial number at each baud rate the 161 supports. Other
+equipment on a serial port receives that short question too, so unplug anything that should not. Bluetooth ports
+are skipped.
+
+**Read-only.** PyLog3 never sends a command that writes to the module, so it cannot change its zero, calibration,
+address or baud rate.
+
+**Units.** PyLog3 uses the unit the module sends with each reading. If a module does not report one, cal events
+stay off until you check the reading against a known pressure and confirm the unit on the Device tab.
+
+**Hazardous areas.** Additel's datasheet says the intrinsically safe ADT161Ex keeps its ATEX conformity only with
+its ADT226Ex or ADT227Ex. Do not use one with a PC in a hazardous area.
+
+## Calibration events
+
+- **New Cal Event** ends the current event and starts logging into a new, numbered one. Pressed while logging, it
+  switches between two readings, so nothing is lost. Statistics restart with each event.
+- **Stop Logging / Start Logging** pauses and resumes the same event. Unit and tare can be changed while stopped;
+  every reading keeps the ones used at the time.
+- Operator and notes are saved when the event starts.
+- An event belongs to one module. A different module, or a restart of PyLog3, needs a new event.
+- To export, pick an event on the **Cal Events** tab and press **Export CSV** or **Export XLSX**. The XLSX also has a
+  sheet with the operator, notes and instrument details. Events can be exported while logging.
+
+## Your data
+
+- Everything is stored in `PyLog3.db`, an SQLite file beside `PyLog3.exe`. To move to another PC, close PyLog3 and
+  copy both files. Run from source, the database is in the project folder.
+- **Back up `PyLog3.db`.** Do not open one database on two PCs at once, including through a sync service such as
+  OneDrive: it can create conflicting copies.
+- `raw_psi` is before tare. `pressure` = `raw_psi` - `tare_psi`, converted to `unit`. inH2O is at 4 C.
+- Failed polls are rows with an empty pressure and a `GAP: ...` status.
+- Readings are saved every half second. If the file stays locked for 15 seconds, logging stops with an alert.
+- Settings and the app log are in `%APPDATA%\PyLog3`. PyLog3 does not use the internet.
+
+## Run from source
+
+Needs Windows and Python 3.14 (3.12 or later may work). Clone or download the repository, then in its folder:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\setup.ps1
+```
+```powershell
+.\.venv\Scripts\python.exe -m pylog3
+```
+
+Run the tests, which open a PyLog3 window for a few seconds:
+
+```powershell
+.\.venv\Scripts\python.exe -m pytest -q
+```
+
+Test, build `dist\PyLog3.exe` and zip it for release:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\build.ps1
+```
+
+| Folder | Contents |
+|---|---|
+| `src/pylog3/core` | Units, statistics and plot history |
+| `src/pylog3/drivers` | Additel 161 protocol and simulator |
+| `src/pylog3/services` | Polling, SQLite storage and export |
+| `src/pylog3/ui` | Dear PyGui window |
+
+To support another instrument, write a class with the methods in `drivers/base.py` and create it in
+`App.on_connect`. See [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## License
+
+Copyright (C) 2026 brody-robertson
+
+PyLog3 is free software under the [GNU General Public License, version 3](LICENSE) only. It comes with no warranty.
+Bundled components keep their own licenses: see [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt).
+
+PyLog3 is an independent project, not affiliated with or endorsed by Additel. "Additel" is a trademark of its
+owner, used here only to say which hardware PyLog3 works with. The driver is based on Additel's published protocol
+document and observed serial replies.

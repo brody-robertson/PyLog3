@@ -1,0 +1,28 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+
+# Builds and release files
+build/
+dist/
+
+# Calibration data: never publish
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+CalEvent*.csv
+CalEvent*.xlsx
+*.partial
+*.log
+
+# Editors and operating systems
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini
+.DS_Store
