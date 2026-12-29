@@ -1,4 +1,5 @@
 * text=auto
 *.ps1 text eol=crlf
+*.ico binary
 *.ttf binary
 *.png binary

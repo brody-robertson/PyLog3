@@ -38,7 +38,7 @@ version = { attr = "pylog3.__version__" }
 where = ["src"]
 
 [tool.setuptools.package-data]
-pylog3 = ["assets/fonts/*"]
+pylog3 = ["assets/icon.ico", "assets/fonts/*"]
 
 [tool.pytest.ini_options]
 pythonpath = ["src", "."]

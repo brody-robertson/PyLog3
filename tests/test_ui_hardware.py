@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """Opens the real window against a fake ADT161 (no serial port is touched)."""
 
+import ctypes
 import time
 
 import dearpygui.dearpygui as dpg
@@ -84,3 +85,17 @@ def test_unusable_database_is_reported(tmp_path, monkeypatch):
 
     app.run(on_frame)
     assert "Cannot use the database" in alerts[0]
+
+
+def test_window_has_its_icons(tmp_path, monkeypatch):
+    monkeypatch.setattr(app_module, "__version__", "icon test")  # a title that no other open copy has
+    app = app_module.App(tmp_path / "settings.json", tmp_path / "PyLog3.db")
+    user32, icons = ctypes.windll.user32, []
+
+    def on_frame(_):
+        window = user32.FindWindowW(None, "PyLog3 icon test")
+        icons.extend(user32.SendMessageW(window, 0x7F, kind, 0) for kind in (0, 1))  # WM_GETICON
+        dpg.stop_dearpygui()
+
+    app.run(on_frame)
+    assert icons and all(icons)

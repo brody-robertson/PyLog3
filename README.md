@@ -1,4 +1,4 @@
-# PyLog3
+# <img src="docs/icon.svg" width="40" align="top" alt=""> PyLog3
 
 Windows desktop app for real-time pressure logging and graphing with Additel 161 transducers. Stores
 calibration events in SQLite and exports to CSV/XLSX.

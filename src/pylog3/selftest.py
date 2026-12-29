@@ -10,6 +10,7 @@ import dearpygui.dearpygui as dpg
 from openpyxl import load_workbook
 
 from pylog3.core.models import LinkState
+from pylog3.ui import theme
 from pylog3.ui.app import App
 
 
@@ -24,6 +25,7 @@ def run(folder: Path) -> int:
     frames = 0
 
     def script():
+        checks["icon_packed"] = theme.ICON_FILE.exists()
         yield 0.5
         app.on_connect()
         yield 1.5
@@ -89,7 +91,7 @@ def run(folder: Path) -> int:
                 dpg.stop_dearpygui()
 
     app.run(on_frame)
-    passed = len(checks) == 13 and all(checks.values())
+    passed = len(checks) == 14 and all(checks.values())
     result = {"passed": passed, "fps": round(frames / (time.monotonic() - started), 1), "checks": checks}
     (folder / "result.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
     return 0 if passed else 1

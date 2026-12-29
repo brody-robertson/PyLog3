@@ -76,7 +76,7 @@ class App:
                                 min_width=round(1040 * self.scale), min_height=round(780 * self.scale))
             dpg.setup_dearpygui()
             dpg.show_viewport()
-            theme.darken_title_bar(dpg.get_viewport_title())
+            theme.style_window(dpg.get_viewport_title())
             dpg.set_primary_window("main", True)
             self._show_unit()
             if not self.settings.simulate:
