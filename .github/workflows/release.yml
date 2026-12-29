@@ -2,6 +2,7 @@ name: Release
 
 # A version tag such as v0.1.0 builds, tests and publishes a release.
 # A change to the build files on main does the same without publishing.
+# Both then delete the releases of older versions, so only the latest can be downloaded.
 on:
   push:
     tags: ["v*"]
@@ -20,7 +21,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 20
     permissions:
-      contents: write  # to publish the release
+      contents: write  # to publish and delete releases
     steps:
       - uses: actions/checkout@v7
         with:
@@ -47,10 +48,8 @@ jobs:
       - name: Show self-test results
         if: always()
         run: Get-ChildItem "$env:TEMP\pylog3-build\selftest-*\result.json" -ErrorAction Ignore | Get-Content
-      - name: Publish
+      - name: Finish the release notes
         if: github.ref_type == 'tag'
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
           $zip = "dist/PyLog3-$env:VERSION-windows-x64.zip"
           @"
@@ -59,5 +58,47 @@ jobs:
 
           SHA-256: ``$((Get-FileHash $zip -Algorithm SHA256).Hash)``
           "@ | Add-Content notes.md
-          gh release create $env:GITHUB_REF_NAME $zip --repo $env:GITHUB_REPOSITORY --verify-tag --title "PyLog3 $env:VERSION" --notes-file notes.md
-          if ($LASTEXITCODE) { throw 'Publishing failed' }
+      # GitHub can fail for a moment, so each part gets three tries. The reasons become warnings
+      # on the run's page, because reading the log needs a sign-in.
+      - name: Update the releases
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          releases=repos/$GITHUB_REPOSITORY/releases
+
+          publish() {
+            # A try can fail after it has published. gh deletes the draft of any other failed try.
+            if gh api "$releases/tags/$GITHUB_REF_NAME" --silent 2> /dev/null; then
+              echo "::notice::$GITHUB_REF_NAME is already published, so its zip stays as it is"
+            else
+              gh release create "$GITHUB_REF_NAME" "dist/PyLog3-$VERSION-windows-x64.zip" --repo "$GITHUB_REPOSITORY" \
+                --verify-tag --title "PyLog3 $VERSION" --notes-file notes.md
+            fi
+          }
+
+          delete_older() {
+            list=$(gh api "$releases" --jq '.[] | select(.draft | not) | [.tag_name, .id] | @tsv') || return 1
+            if [ "$GITHUB_REF_TYPE" = tag ] && [[ $list != *"$GITHUB_REF_NAME"$'\t'* ]]; then
+              echo "GitHub does not list $GITHUB_REF_NAME yet"
+              return 1
+            fi
+            # All but the highest version. The git tags stay, so the source of each version can still be found.
+            sort -V <<< "$list" | head -n -1 | while read -r tag id; do
+              gh api --method DELETE "$releases/$id" --silent || exit 1
+              echo "Deleted the $tag release"
+            done
+          }
+
+          try() {
+            for wait in 15 60 0; do
+              if reply=$("$1" 2>&1); then echo "$reply"; return; fi
+              reply=${reply//'%'/%25}
+              echo "::warning title=$2::${reply//$'\n'/%0A}"
+              sleep $wait
+            done
+            return 1
+          }
+
+          if [ "$GITHUB_REF_TYPE" = tag ]; then try publish "Publishing failed"; fi
+          try delete_older "Deleting older releases failed"
