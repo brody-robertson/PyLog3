@@ -42,6 +42,7 @@ def build(app) -> None:
     with dpg.window(tag="main"):
         _connection(app, px)
         dpg.add_text("", tag="alert", color=theme.RED, show=False, wrap=0)
+        dpg.add_button(tag="alarm", width=-1, height=px(36), enabled=False, show=False)  # flashes, see App._draw_alarm
         with dpg.table(tag="layout", header_row=False, policy=dpg.mvTable_SizingStretchProp):
             _columns(app, "layout", ("", ""))
             with dpg.table_row():
@@ -59,8 +60,8 @@ def build(app) -> None:
                         _device(app, px)
                         with dpg.tab(label="Messages"):
                             dpg.add_input_text(tag="messages", multiline=True, readonly=True, width=-1, height=-1)
-                        with dpg.tab(label="About", tag="tab_about"):
-                            dpg.add_button(label="Reset Column Sizes", tag="reset_columns", callback=app.on_reset_columns)
+                        _settings(app)
+                        with dpg.tab(label="About"):
                             dpg.add_text(ABOUT, wrap=0)
     dpg.bind_item_theme("layout", "theme_layout")
     dpg.bind_item_theme("half_left", "theme_half")
@@ -157,10 +158,7 @@ def _connection(app, px) -> None:
                 with dpg.drawlist(width=px(16), height=px(28)):
                     dpg.draw_circle((px(8), px(15)), px(6), tag="lamp", color=theme.GRAY, fill=theme.GRAY)
                 dpg.add_text("Disconnected", tag="state")
-            with dpg.group(horizontal=True):
-                dpg.add_checkbox(label="Simulation Mode", tag="simulate", default_value=s.simulate, callback=app.on_simulate)
-                dpg.add_checkbox(label="Simulate faults", tag="faults", default_value=s.faults, callback=app.on_setting)
-                dpg.add_text("SIMULATED DATA", tag="sim_badge", color=theme.AMBER, show=False)
+            dpg.add_text("SIMULATED DATA", tag="sim_badge", color=theme.AMBER, show=False)
 
 
 def _readout(app, px) -> None:
@@ -271,3 +269,12 @@ def _device(app, px) -> None:
         dpg.add_text("", tag="unit_note", color=theme.MUTED, wrap=0)
         dpg.add_text("No device connected", tag="identity", color=theme.MUTED, wrap=0)
         dpg.add_text(f"Database: {app.store.path}", color=theme.MUTED, wrap=0)
+
+
+def _settings(app) -> None:
+    s = app.settings
+    with dpg.tab(label="Settings", tag="tab_settings"):
+        dpg.add_checkbox(label="Simulation Mode", tag="simulate", default_value=s.simulate, callback=app.on_simulate)
+        dpg.add_checkbox(label="Simulate faults", tag="faults", default_value=s.faults, callback=app.on_setting)
+        dpg.add_text("Simulation can be changed while disconnected.", color=theme.MUTED, wrap=0)
+        dpg.add_button(label="Reset Column Sizes", tag="reset_columns", callback=app.on_reset_columns)

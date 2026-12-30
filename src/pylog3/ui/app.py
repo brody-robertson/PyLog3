@@ -19,7 +19,7 @@ from pylog3 import __version__
 from pylog3.config import APP_DIR, Settings, database_path, documents_folder
 from pylog3.core import units
 from pylog3.core.history import History
-from pylog3.core.models import Identity, LinkState, Sample
+from pylog3.core.models import UNDERPRESSURE, Identity, LinkState, Sample
 from pylog3.core.stats import SessionStats
 from pylog3.drivers.additel161 import BAUD_RATES, Additel161, Module, ProtocolConfig, scan_modules
 from pylog3.drivers.simulator import Simulator
@@ -34,7 +34,9 @@ STATE_COLORS = {
     LinkState.DISCONNECTED: theme.GRAY, LinkState.CONNECTING: theme.AMBER, LinkState.CONNECTED: theme.GREEN,
     LinkState.RECONNECTING: theme.AMBER, LinkState.ERROR: theme.RED,
 }
-PRESSURE_COLORS = {"": theme.CYAN, "yellow": theme.YELLOW, "red": theme.RED}  # by Identity.warning
+PRESSURE_COLORS = {"": theme.CYAN, "yellow": theme.YELLOW}  # by Identity.warning, else red
+ALARMS = {"over": "Exceeding rated pressure", "under": "Underpressure"}  # by Identity.warning
+ALARM_HOLD = 3  # seconds an alert goes on once the pressure is back to normal, so that a short peak is seen
 
 
 class App:
@@ -50,6 +52,7 @@ class App:
         self.stats = SessionStats(self.settings.slope_window)
         self.history = History()
         self.latest: Sample | None = None
+        self.alarm: tuple[str, Sample] | None = None  # while an alert flashes: which one, and the last reading that called for it
         self.origin: Sample | None = None  # defines plot time zero
         self.tare = 0.0
         self.step = 0.1  # smallest change the transducer shows, in PSI
@@ -85,9 +88,7 @@ class App:
             self.window = native.find_window(dpg.get_viewport_title())
             native.style_window(self.window)
             dpg.set_primary_window("main", True)
-            self._show_unit()
-            if not self.settings.simulate:
-                self.on_scan()
+            self.on_simulate()  # names the simulator, or looks for transducers
             self.refresh_events()
             self.refresh_controls()
             dpg.render_dearpygui_frame()  # everything gets its size here, and it would undo a maximized start
@@ -186,6 +187,13 @@ class App:
             return  # converted before the user changed the device unit
         else:
             self.latest, self.step = s, s.step
+            level = self._level()
+            if level in ALARMS:
+                if not self.alarm or self.alarm[0] != level:
+                    self.say(f"{ALARMS[level]}: {self._fmt(s.raw_psi)} {self.settings.unit}")
+                self.alarm = level, s
+            elif self.alarm and s.mono - self.alarm[1].mono > ALARM_HOLD:  # a gap or a lost link does not end it
+                self.alarm = None
             self.history.add(t, s.raw_psi)
             # A reading still queued from the previous event does not count for this one.
             logged = event_id is not None and event_id == self.logger.event.id
@@ -204,7 +212,7 @@ class App:
             self._show_unit()
         if state in (LinkState.ERROR, LinkState.DISCONNECTED):
             self.acq = None
-            self.latest = None
+            self.latest = self.alarm = None
             if self.logger.active:
                 self.logger.stop()
             if state is LinkState.ERROR:
@@ -305,6 +313,8 @@ class App:
         self.identity = None
         self._show_unit()
         if self.settings.simulate:
+            dpg.configure_item("port", items=[])
+            dpg.set_value("port", "Simulator (see Settings tab)")
             self.refresh_controls()
         else:
             self.on_scan()
@@ -336,7 +346,7 @@ class App:
     def _new_session(self) -> None:
         self.history.clear()
         self.stats.reset()
-        self.latest = self.origin = None
+        self.latest = self.origin = self.alarm = None
         self.tare = 0.0
         self._plot_dirty = self._text_dirty = True
 
@@ -556,13 +566,14 @@ class App:
         connect = {LinkState.CONNECTED: "green", LinkState.ERROR: "red", LinkState.DISCONNECTED: "gray"}
         dpg.configure_item("connect", label="Connect" if idle else "Disconnect")
         dpg.bind_item_theme("connect", f"button_{connect.get(self.state, 'amber')}")
-        dpg.configure_item("log", label="Start Recording" if self.logger.event and not logging_on else "Stop Recording")
+        dpg.configure_item("log", label="Resume Recording" if self.logger.event and not logging_on else "Stop Recording")
         dpg.bind_item_theme("log", "button_amber" if logging_on else 0)
         dpg.bind_item_theme("new_event", "button_cyan" if enabled["new_event"] else 0)
         dpg.configure_item("sim_badge", show=sim and not idle)
 
     def _draw(self) -> None:
         now = time.monotonic()
+        self._draw_alarm(now)
         if self._text_dirty and now >= self._text_due:
             self._text_dirty, self._text_due = False, now + 0.05
             self._draw_text()
@@ -573,12 +584,28 @@ class App:
             self._plot_due = now + max(0.033, 10 * (time.monotonic() - now))
         self._draw_hover()
 
+    def _level(self) -> str:
+        """Whether the pressure on the transducer is too high or too low. Tare does not change that, so it does not count."""
+        if not self.latest or not self.identity:
+            return ""
+        return self.identity.warning(self.latest.raw_psi, self.settings.unit, self.step)
+
+    def _draw_alarm(self, now: float) -> None:
+        if self.alarm:
+            level = self.alarm[0]
+            limit, more = (UNDERPRESSURE, " or lower") if level == "under" else (self.identity.maximum, "")
+            text = f"{ALARMS[level].upper()} ({self._fmt(limit)} {self.settings.unit}{more})"
+            dpg.configure_item("alarm", label=text)
+            # Once a second: more than three flashes a second can cause seizures.
+            dpg.bind_item_theme("alarm", "alarm_on" if now % 1 < 0.5 else "alarm_off")
+        dpg.configure_item("alarm", show=bool(self.alarm))
+
     def _draw_text(self) -> None:
         unit, st = self.settings.unit, self.stats
-        dpg.set_value("pressure", self._fmt(self.latest.raw_psi - self.tare if self.latest else None))
-        # The maximum concerns the pressure on the transducer, so tare does not count.
-        warning = self.identity.warning(self.latest.raw_psi) if self.latest and self.identity else ""
-        dpg.configure_item("pressure", color=PRESSURE_COLORS[warning])
+        text = self._fmt(self.latest.raw_psi - self.tare if self.latest else None)
+        negative = self.latest and text.startswith("-")
+        dpg.set_value("pressure", text)
+        dpg.configure_item("pressure", color=theme.RED if negative else PRESSURE_COLORS.get(self._level(), theme.RED))
         dpg.set_value("tare_text", f"TARE ACTIVE: {self._fmt(self.tare)} {unit}" if self.tare else "Tare: off")
         dpg.configure_item("tare_text", color=theme.AMBER if self.tare else theme.MUTED)
         for tag, value in (("min", st.minimum), ("max", st.maximum), ("avg", st.average)):

@@ -104,28 +104,154 @@ def test_hardware_session(make_app):
     assert rows[0][4] == rows[-1][4] == 1000.0 and any(r[4] is None for r in rows)
 
 
-def test_reading_shows_the_modules_decimals_and_warns_near_its_maximum(make_app):
+def pressure_color() -> tuple:
+    color = dpg.get_item_configuration("pressure")["color"][:3]
+    return tuple(round(c * 255) if max(color) <= 1 else round(c) for c in color)
+
+
+def test_reading_shows_the_modules_decimals_and_its_color(make_app):
     replies, seen = dict(REAL), []
     app = make_app(replies)
+
+    def reading(text, shown):
+        replies[MRMD] = f"1:F:MRMD:{text:>8}:PSI\0".encode()
+        yield from until_shown("pressure", shown)
+        seen.append((dpg.get_value("pressure"), pressure_color()))
 
     def script():
         yield 0.3
         app.on_connect()
-        for text, shown in (("22499.9", "22,499.9"), ("22500.0", "22,500.0"), ("25500.0", "25,500.0"), ("500.12", "500.12")):
-            replies[MRMD] = f"1:F:MRMD:{text:>8}:PSI\0".encode()
-            yield from until_shown("pressure", shown)
-            color = dpg.get_item_configuration("pressure")["color"][:3]
-            seen.append((dpg.get_value("pressure"), [round(c * 255) if max(color) <= 1 else round(c) for c in color]))
-        replies[MRMD] = b"1:F:MRMD: 26000.0:PSI\0"
-        yield from until_shown("pressure", "26,000.0")
+        for text, shown in (("22499.9", "22,499.9"), ("22500.0", "22,500.0"), ("25500.0", "25,500.0"), ("500.12", "500.12"),
+                            ("0.0", "0.0"), ("-0.1", "-0.1"), ("500.0", "500.0")):
+            yield from reading(text, shown)
         app.on_tare()
-        yield from until_shown("pressure", "0.0")
-        seen.append((dpg.get_value("pressure"), dpg.get_value("tare_text")))
+        yield from reading("499.9", "-0.1")
+        yield from reading("500.0", "0.0")
+        seen.append(dpg.get_value("tare_text"))
 
     play(app, script)
-    assert seen[:4] == [("22,499.9", [*theme.CYAN]), ("22,500.0", [*theme.YELLOW]), ("25,500.0", [*theme.RED]),
-                        ("500.12", [*theme.CYAN])]
-    assert seen[4] == ("0.0", "TARE ACTIVE: 26,000.0 PSI")
+    assert seen == [("22,499.9", theme.CYAN), ("22,500.0", theme.YELLOW), ("25,500.0", theme.RED), ("500.12", theme.CYAN),
+                    ("0.0", theme.CYAN), ("-0.1", theme.RED), ("500.0", theme.CYAN),
+                    ("-0.1", theme.RED), ("0.0", theme.CYAN), "TARE ACTIVE: 500.0 PSI"]
+
+
+def test_alerts_follow_the_unit(make_app, monkeypatch):
+    """The module sends bar, and PyLog3 shows kPa."""
+    monkeypatch.setattr(app_module, "ALARM_HOLD", 0)
+    replies, seen = {**REAL, b"001:R:ORAN\0": b"1:F:ORAN:     0.0000BAR:  2000.0000BAR:G: 3\0"}, []
+    app = make_app(replies)
+    app.settings.unit = "kPa"
+
+    def script():
+        yield 0.3
+        for text, shown in (("1499.9", "149,990"), ("1500.0", "150,000"), ("1999.9", "199,990"), ("2000.0", "200,000"),
+                            ("-0.5", "-50"), ("-0.6", "-60"), ("0.1", "10")):
+            replies[MRMD] = f"1:F:MRMD:{text:>8}:BAR\0".encode()
+            if app.acq is None:
+                app.on_connect()
+            yield from until_shown("pressure", shown)
+            yield from [0] * 3  # frames
+            seen.append((dpg.get_value("pressure"), pressure_color(), dpg.is_item_shown("alarm") and dpg.get_item_label("alarm")))
+
+    play(app, script)
+    assert seen == [("149,990", theme.CYAN, False), ("150,000", theme.YELLOW, False), ("199,990", theme.RED, False),
+                    ("200,000", theme.RED, "EXCEEDING RATED PRESSURE (200,000 kPa)"), ("-50", theme.RED, False),
+                    ("-60", theme.RED, "UNDERPRESSURE (-55 kPa or lower)"), ("10", theme.CYAN, False)]
+
+
+def test_alarm_flashes_at_the_rated_pressure_and_at_underpressure(make_app, monkeypatch):
+    monkeypatch.setattr(app_module, "ALARM_HOLD", 1)
+    replies, seen, looks = dict(REAL), {}, set()
+    app = make_app(replies)
+
+    def reading(text, shown):
+        replies[MRMD] = f"1:F:MRMD:{text:>8}:PSI\0".encode()
+        yield from until_shown("pressure", shown)
+        yield from [0] * 3  # frames
+
+    def script():
+        yield 0.3
+        app.on_connect()
+        yield from reading("29999.9", "29,999.9")
+        seen["just below"] = dpg.is_item_shown("alarm")
+        app.on_tare()  # makes no difference to the alarm
+        yield from reading("30000.0", "0.1")
+        seen["at"] = dpg.is_item_shown("alarm") and dpg.get_item_label("alarm")
+        for _ in range(11):
+            looks.add(dpg.get_item_alias(dpg.get_item_theme("alarm")))
+            yield 0.1
+        yield from reading("500.0", "-29,499.9")
+        seen["just after"] = dpg.is_item_shown("alarm")
+        yield 1.4
+        seen["later"] = dpg.is_item_shown("alarm")
+        yield from reading("30000.0", "0.1")
+        yield from reading("-7.9", "-30,007.8")  # the pressure was let off at once
+        seen["let off"] = dpg.get_item_label("alarm")
+        yield from reading("-8.0", "-30,007.9")
+        seen["too low"] = dpg.is_item_shown("alarm") and dpg.get_item_label("alarm")
+        replies[MRMD] = serial.SerialException("unplugged")
+        yield 1.4
+        seen["link lost"] = app.latest is None and dpg.is_item_shown("alarm")
+        app.on_connect()  # disconnect
+        yield 0.5
+        seen["disconnected"] = app.state is not LinkState.DISCONNECTED or dpg.is_item_shown("alarm")
+
+    play(app, script)
+    over, under = "EXCEEDING RATED PRESSURE (30,000.0 PSI)", "UNDERPRESSURE (-8.0 PSI or lower)"
+    assert seen == {"just below": False, "at": over, "just after": True, "later": False, "let off": over, "too low": under,
+                    "link lost": True, "disconnected": False}
+    assert looks == {"alarm_on", "alarm_off"}
+    assert [m[10:] for m in app.messages if "pressure:" in m] == ["Exceeding rated pressure: 30,000.0 PSI"] * 2 + ["Underpressure: -8.0 PSI"]
+
+
+def test_the_recording_button_stops_and_resumes(make_app):
+    app, seen = make_app(), []
+
+    def script():
+        yield 0.3
+        app.on_connect()
+        yield 0.4
+        seen.append((dpg.get_item_label("log"), app.logger.active))
+        dpg.set_value("test_name", "Button")
+        app.on_new_event()
+        for _ in range(3):
+            seen.append((dpg.get_item_label("log"), app.logger.active))
+            yield 0.3
+            app.on_log()
+
+    play(app, script)
+    assert seen == [("Stop Recording", False), ("Stop Recording", True), ("Resume Recording", False), ("Stop Recording", True)]
+    assert len(app.store.events()) == 1  # all in one recording
+
+
+def test_simulation_is_switched_on_the_settings_tab(make_app):
+    app, seen = make_app(dict(REAL)), []  # starts with a transducer
+    app.settings.simulate = True
+
+    def script():
+        note = lambda: seen.append((dpg.get_value("port"), dpg.is_item_enabled("simulate"), dpg.is_item_enabled("faults")))
+        yield 0.3
+        note()
+        app.on_connect()
+        yield 0.4
+        note()
+        app.on_connect()  # disconnect
+        yield 0.4
+        dpg.set_value("simulate", False)
+        app.on_simulate()
+        yield 0.4
+        note()
+        dpg.set_value("simulate", True)
+        app.on_simulate()
+        note()
+        seen.append({dpg.get_item_alias(dpg.get_item_parent(tag)) for tag in ("simulate", "faults", "reset_columns")})
+        hint = dpg.get_text_size(dpg.get_value("port"), font="font_ui")[0]
+        seen.append(hint < (panels.PORT_WIDTH[0] - 40) * app.scale)  # fits beside the arrow, even in a narrow window
+
+    play(app, script)
+    simulator = "Simulator (see Settings tab)"
+    assert seen == [(simulator, True, True), (simulator, False, False), ("ADT161 SN 12345 (COM_FAKE)", True, False),
+                    (simulator, True, True), {"tab_settings"}, True]
 
 
 def test_export_asks_where_to_save(make_app, monkeypatch, tmp_path):
@@ -211,6 +337,9 @@ def test_nothing_is_cut_off_in_the_smallest_window(make_app):
         rect = wintypes.RECT()
         ctypes.windll.user32.GetWindowRect(app.window, ctypes.byref(rect))
         found["width"] = (rect.right - rect.left) / app.scale
+        alarm = dpg.get_item_label("alarm")
+        fits = dpg.get_text_size(alarm, font="font_ui")[0] < dpg.get_item_rect_size("alarm")[0]
+        found["alarm"] = [] if dpg.is_item_visible("alarm") and fits else [alarm]
         tabs = dpg.get_item_children("bottom", 1)[0]
         for tab in dpg.get_item_children(tabs, 1):
             dpg.set_value(tabs, tab)
@@ -223,7 +352,8 @@ def test_nothing_is_cut_off_in_the_smallest_window(make_app):
 
     play(app, script)
     assert found.pop("width") <= 527  # fits half a 1024 pixel wide screen
-    assert len(found) == 6 and not any(found.values()), found
+    assert not any(found.values()), found
+    assert list(found) == ["alarm", "Live Data", "Recordings", "Device", "Messages", "Settings", "About", "unplugged"]
 
 
 def widths(table) -> list[int]:

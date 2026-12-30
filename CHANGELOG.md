@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.1.5 - 2026-12-30
+
+- **EXCEEDING RATED PRESSURE** flashes across the window at the transducer's rated pressure or above, and
+  **UNDERPRESSURE** at -8 psi or lower. An alert stops once the pressure has been back to normal for three seconds. The
+  Messages tab notes when it began.
+- The current pressure is red while it is negative.
+- The limits for colors and alerts are converted to the unit in use.
+- The simulated test goes slightly above 30,000 psi and ends with a dip to -12 psi, to show both alerts.
+- The button that continues a stopped recording is now called **Resume Recording**.
+- **Simulation Mode**, **Simulate faults** and **Reset Column Sizes** are on a new **Settings** tab. In Simulation Mode,
+  the transducer box says so.
+
+To update from an older version, close PyLog3 and replace `PyLog3.exe`. Keep `PyLog3.db`, which holds your recordings.
+
 ## 0.1.4 - 2026-12-30
 
 - Cal events are now called recordings, because PyLog3 is also used for pressure tests and as a chart recorder. The

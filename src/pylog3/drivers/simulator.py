@@ -9,17 +9,19 @@ from pylog3.core.models import Identity
 from pylog3.drivers.base import LinkError, ReadTimeout
 
 MAXIMUM = 30_000
-# (duration s, end pressure psi); pressure moves linearly within a step.
+REST = 1.5  # what a real 30,000 psi module shows without pressure
+# (duration s, end pressure psi); pressure moves linearly within a step. It goes above MAXIMUM and, at the end, below
+# UNDERPRESSURE, to show both alerts.
 PROFILE = (
-    (4, 0), (12, 10_000), (8, 9_985), (12, 20_000), (8, 19_965),
-    (14, 30_000), (30, 29_700), (6, 0), (6, 0),
+    (4, REST), (12, 10_000), (8, 9_985), (12, 20_000), (8, 19_965),
+    (14, 30_100), (30, 29_700), (6, REST), (3, -12), (3, REST),
 )
 CYCLE = sum(d for d, _ in PROFILE)
 
 
 def profile_pressure(t: float) -> float:
     t %= CYCLE
-    start = 0.0
+    start = REST
     for duration, end in PROFILE:
         if t < duration:
             return start + (end - start) * t / duration
@@ -32,7 +34,7 @@ class Simulator:
     source = "SIMULATED"
     step = 0.1  # like a real 30,000 psi module
 
-    def __init__(self, faults: bool = False, noise_psi: float = 2.5, seed=None, clock=time.monotonic):
+    def __init__(self, faults: bool = False, noise_psi: float = 0.2, seed=None, clock=time.monotonic):
         self.device_unit = "PSI"
         self.faults = faults
         self._noise = noise_psi

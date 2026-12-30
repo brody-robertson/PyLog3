@@ -30,9 +30,9 @@ def load_fonts(scale: float) -> None:
     dpg.bind_font("font_ui")
 
 
-def _button_theme(tag: str, color: tuple, text=(12, 16, 22)) -> None:
+def _button_theme(tag: str, color: tuple, text=(12, 16, 22), enabled=True) -> None:
     light = tuple(min(255, c + 22) for c in color)
-    with dpg.theme(tag=tag), dpg.theme_component(dpg.mvButton):
+    with dpg.theme(tag=tag), dpg.theme_component(dpg.mvButton, enabled_state=enabled):
         dpg.add_theme_color(dpg.mvThemeCol_Button, color)
         dpg.add_theme_color(dpg.mvThemeCol_ButtonHovered, light)
         dpg.add_theme_color(dpg.mvThemeCol_ButtonActive, color)
@@ -78,6 +78,9 @@ def build_themes(scale: float) -> None:
     for name, color in (("green", GREEN), ("amber", AMBER), ("red", RED), ("cyan", CYAN)):
         _button_theme(f"button_{name}", color)
     _button_theme("button_gray", (74, 85, 101), TEXT)
+    # An alert flashes between these. It is a disabled button, so it ignores the mouse.
+    _button_theme("alarm_on", RED, enabled=False)
+    _button_theme("alarm_off", (66, 26, 30), RED, enabled=False)
     # The left and right halves of the window are two table columns. Dear PyGui takes their least width
     # from the frame padding, so the halves themselves need the normal padding back.
     for tag, frame, cell in (("layout", (LEAST_HALF, 0), (4, 0)), ("half", (8, 5), (4, 2))):

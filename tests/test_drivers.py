@@ -5,6 +5,7 @@ from types import SimpleNamespace
 import pytest
 import serial
 
+from pylog3.core.models import UNDERPRESSURE
 from pylog3.drivers import additel161 as a
 from pylog3.drivers.base import LinkError, ProtocolError, ReadTimeout
 from pylog3.drivers.simulator import CYCLE, Simulator, profile_pressure
@@ -166,13 +167,15 @@ def test_scan_lists_only_transducers():
 
 def test_simulator_profile():
     values = [profile_pressure(t / 10) for t in range(CYCLE * 10)]
-    assert min(values) == 0 and max(values) == pytest.approx(30_000, abs=300)
     now = [0.0]
     sim = Simulator(noise_psi=0, clock=lambda: now[0])
     sim.open()
     now[0] = 10.0
-    assert sim.read_psi() == pytest.approx(5000)
+    assert sim.read_psi() == pytest.approx(5000, abs=1)
     noisy = Simulator(clock=lambda: 10.0)
     noisy.open()
     assert all(v == round(v, 1) for v in (noisy.read_psi() for _ in range(50)))  # one decimal, like a real module
-    assert sim.identify().maximum == max(values) == 30_000
+    assert 0 < max(values) - sim.identify().maximum <= 200 and -14 < min(values) < UNDERPRESSURE - 2  # shows both alerts
+    resting = Simulator(clock=lambda: 2.0)
+    resting.open()
+    assert all(0 < resting.read_psi() < 5 for _ in range(200))  # it does not flicker around zero
