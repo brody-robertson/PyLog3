@@ -2,7 +2,7 @@ name: Release
 
 # A version tag such as v0.1.0 builds, tests and publishes a release.
 # A change to the build files on main does the same without publishing.
-# Both then delete the releases of older versions, so only the latest can be downloaded.
+# Both then delete the releases and tags of older versions, so GitHub offers only the latest.
 on:
   push:
     tags: ["v*"]
@@ -21,7 +21,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 20
     permissions:
-      contents: write  # to publish and delete releases
+      contents: write  # to publish releases, and to delete old ones and their tags
     steps:
       - uses: actions/checkout@v7
         with:
@@ -65,7 +65,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          releases=repos/$GITHUB_REPOSITORY/releases
+          repo=repos/$GITHUB_REPOSITORY
+          releases=$repo/releases
 
           publish() {
             # A try can fail after it has published. gh deletes the draft of any other failed try.
@@ -83,11 +84,19 @@ jobs:
               echo "GitHub does not list $GITHUB_REF_NAME yet"
               return 1
             fi
-            # All but the highest version. The git tags stay, so the source of each version can still be found.
+            # All but the highest version
             sort -V <<< "$list" | head -n -1 | while read -r tag id; do
               gh api --method DELETE "$releases/$id" --silent || exit 1
               echo "Deleted the $tag release"
-            done
+            done || return 1
+            # Then the version tags below it. A higher one can belong to a release that is still being built.
+            newest=$(sort -V <<< "$list" | tail -n 1 | cut -f 1)
+            tags=$(gh api "$repo/tags" --jq '.[].name') || return 1
+            printf '%s\n' "$tags" "$newest" | sort -V |
+              awk -v newest="$newest" '$0 == newest { stop = 1 } !stop && /^v[0-9.]+$/' | while read -r tag; do
+                gh api --method DELETE "$repo/git/refs/tags/$tag" --silent || exit 1
+                echo "Deleted the $tag tag"
+              done
           }
 
           try() {
@@ -101,4 +110,4 @@ jobs:
           }
 
           if [ "$GITHUB_REF_TYPE" = tag ]; then try publish "Publishing failed"; fi
-          try delete_older "Deleting older releases failed"
+          try delete_older "Deleting older versions failed"
