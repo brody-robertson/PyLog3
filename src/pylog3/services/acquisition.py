@@ -83,7 +83,7 @@ class Acquisition(threading.Thread):
 
     def _emit(self, psi: float | None, unit: str, status: str) -> None:
         self._on_sample(
-            Sample(datetime.now().astimezone(), time.monotonic(), psi, unit, self.driver.source, status)
+            Sample(datetime.now().astimezone(), time.monotonic(), psi, unit, self.driver.source, status, self.driver.step)
         )
 
     def _reconnect(self, reason: str, expected: Identity) -> None:

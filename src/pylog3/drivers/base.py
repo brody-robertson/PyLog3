@@ -24,6 +24,7 @@ class LinkError(DriverError):
 class Driver(Protocol):
     device_unit: str
     source: str
+    step: float  # smallest change the last reading could show, in PSI
 
     def open(self) -> None: ...
     def identify(self) -> Identity: ...

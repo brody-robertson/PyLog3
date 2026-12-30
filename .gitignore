@@ -9,6 +9,7 @@ venv/
 # Builds and release files
 build/
 dist/
+*.exe
 
 # Calibration data: never publish
 *.db

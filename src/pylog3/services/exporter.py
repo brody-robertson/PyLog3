@@ -35,12 +35,13 @@ def unique_path(path: Path) -> Path:
 def export(store: Store, event_id: int, target: Path) -> Path:
     """Returns the path written; an existing file is never overwritten."""
     event = store.event(event_id)
-    rows = (format_row(event["name"], r) for r in store.samples(event_id, event["row_count"]))
+    step = store.step(event)
+    rows = (format_row(event["name"], r, step) for r in store.samples(event_id, event["row_count"]))
     target = unique_path(target)
     partial = target.with_name(target.name + ".partial")
     try:
         if target.suffix.lower() == ".pdf":
-            write_report(store, event, partial)
+            write_report(store, event, step, partial)
         elif target.suffix.lower() == ".xlsx":
             _to_xlsx(event, rows, partial)
         else:

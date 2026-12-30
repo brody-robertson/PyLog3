@@ -19,6 +19,14 @@ This program is free software under the GNU General Public License, version 3. Y
 
 PyLog3 is an independent project, not affiliated with or endorsed by Additel."""
 LIVE_COLUMNS = COLUMNS[1:]  # every row is from the current event
+# Default widths of the columns that can be dragged. "layout" is the whole window's left and right half:
+# there the first is in pixels before display scaling. In the others they are shares of the table.
+WIDTHS = {
+    "layout": (372, 880),
+    "table": (1.4, 1.1, 1.4, 0.7, 1.4, 1.2, 1.5, 1.5, 2.0),
+    "events": (0.6, 1.6, 2, 0.8, 1.2, 1.8),
+}
+LEAST_LEFT, LEAST_RIGHT = 320, 450  # everything in each half still fits
 STATS = (("min", "Minimum"), ("max", "Maximum"), ("avg", "Average"),
          ("rate", "Rate (dP/dt)"), ("count", "Samples"), ("time", "Elapsed"))
 
@@ -28,26 +36,72 @@ def build(app) -> None:
     with dpg.window(tag="main"):
         _connection(app, px)
         dpg.add_text("", tag="alert", color=theme.RED, show=False, wrap=0)
-        with dpg.group(horizontal=True):
-            with dpg.child_window(width=px(372), height=-px(252), tag="left"):
-                _readout(app, px)
-            with dpg.child_window(width=-1, height=-px(252), tag="right", no_scrollbar=True):
-                _plot(app, px)
-        with dpg.group(horizontal=True):
-            with dpg.child_window(width=px(372), height=-1, tag="logging"):
-                _logging(app, px)
-            with dpg.child_window(width=-1, height=-1, tag="bottom"), dpg.tab_bar():
-                _table(px)
-                _events(app, px)
-                _device(app, px)
-                with dpg.tab(label="Messages"):
-                    dpg.add_input_text(tag="messages", multiline=True, readonly=True, width=-1, height=-1)
-                with dpg.tab(label="About"):
-                    dpg.add_text(ABOUT, wrap=0)
+        with dpg.table(tag="layout", header_row=False, resizable=True, policy=dpg.mvTable_SizingStretchProp):
+            _columns(app, "layout", ("", ""))
+            with dpg.table_row():
+                with dpg.group(tag="half_left"):
+                    with dpg.child_window(height=-px(252), tag="left"):
+                        _readout(app, px)
+                    with dpg.child_window(height=-1, tag="logging"):
+                        _logging(app, px)
+                with dpg.group(tag="half_right"):
+                    with dpg.child_window(height=-px(252), tag="right", no_scrollbar=True):
+                        _plot(app, px)
+                    with dpg.child_window(height=-1, tag="bottom"), dpg.tab_bar():
+                        _table(app)
+                        _events(app, px)
+                        _device(app, px)
+                        with dpg.tab(label="Messages"):
+                            dpg.add_input_text(tag="messages", multiline=True, readonly=True, width=-1, height=-1)
+                        with dpg.tab(label="About", tag="tab_about"):
+                            dpg.add_button(label="Reset Column Sizes", tag="reset_columns", callback=app.on_reset_columns)
+                            dpg.add_text(ABOUT, wrap=0)
+    dpg.bind_item_theme("layout", "theme_layout")
+    dpg.bind_item_theme("half_left", "theme_half")
+    dpg.bind_item_theme("half_right", "theme_half")
     for tag, title in (("dlg_pdf", "Create Report"), ("dlg_csv", "Export CSV"), ("dlg_xlsx", "Export XLSX")):
         with dpg.file_dialog(tag=tag, label=title, show=False, modal=True, callback=app.on_export,
                              width=px(760), height=px(460), cancel_callback=lambda: None):
             dpg.add_file_extension("." + tag.removeprefix("dlg_"))
+
+
+def _columns(app, table: str, names) -> None:
+    """Add a table's columns, as wide as the user left them."""
+    columns = app.settings.columns
+    saved = columns.get(table)
+    if not (isinstance(saved, list) and len(saved) == len(WIDTHS[table])
+            and all(isinstance(w, (int, float)) and 0 < w < 100_000 for w in saved)):
+        columns.pop(table, None)  # none saved, or the file was edited by hand
+    for i, (name, width) in enumerate(zip(names, columns.get(table) or WIDTHS[table])):
+        dpg.add_table_column(tag=f"{table}_{i}", label=name, init_width_or_weight=width * app.scale,
+                             width_fixed=table == "layout" and i == 0)
+
+
+def default_columns(app, table: str, resizable: bool) -> None:
+    """Set the default widths. They apply at once if the table is not resizable, else when the user asks for them."""
+    for i, width in enumerate(WIDTHS[table]):
+        dpg.configure_item(f"{table}_{i}", init_width_or_weight=width * app.scale)
+    dpg.configure_item(table, resizable=resizable)
+
+
+def limit_halves(app) -> None:
+    """Stop the divider before either half gets too narrow. There is one limit for both, so set it for the smaller."""
+    left, right = (dpg.get_item_state(half)["content_region_avail"][0] for half in ("half_left", "half_right"))
+    least = LEAST_LEFT * app.scale if left <= right else min(LEAST_RIGHT * app.scale, (left + right) / 2 - 1)
+    dpg.set_value("padding_layout", (least, 0))
+
+
+def note_columns(app, table: str) -> None:
+    """Remember the widths, read from the table's first row, if the user changed them."""
+    row = dpg.get_item_children(table, 1)[0]
+    now = [dpg.get_item_state(cell)["content_region_avail"][0] / app.scale for cell in dpg.get_item_children(row, 1)]
+    before = app.settings.columns.get(table) or WIDTHS[table]
+    if table == "layout":  # the right half just takes what is left
+        moved = abs(now[0] - before[0]) > 1
+    else:  # all columns share a wider or narrower table; whole pixels put them off by one or two
+        moved = any(abs(new - old * sum(now) / sum(before)) > 2 for new, old in zip(now, before))
+    if moved and all(now):  # zero: not drawn yet
+        app.settings.columns[table] = [round(w, 2) for w in now]
 
 
 def _connection(app, px) -> None:
@@ -74,10 +128,12 @@ def _connection(app, px) -> None:
 
 
 def _readout(app, px) -> None:
-    with dpg.group(horizontal=True):
-        dpg.add_text("CURRENT PRESSURE", color=theme.MUTED)
-        dpg.add_spacer(width=px(60))
-        dpg.add_combo(UNITS, tag="unit", default_value=app.settings.unit, width=px(100), callback=app.on_unit)
+    with dpg.table(header_row=False, policy=dpg.mvTable_SizingStretchProp):
+        dpg.add_table_column()
+        dpg.add_table_column(width_fixed=True, init_width_or_weight=px(100))
+        with dpg.table_row():
+            dpg.add_text("CURRENT PRESSURE", color=theme.MUTED)
+            dpg.add_combo(UNITS, tag="unit", default_value=app.settings.unit, width=-1, callback=app.on_unit)
     dpg.bind_item_font(dpg.add_text("---", tag="pressure", color=theme.CYAN), "font_big")
     dpg.add_text("Tare: off", tag="tare_text", color=theme.MUTED)
     with dpg.group(horizontal=True):
@@ -101,7 +157,7 @@ def _logging(app, px) -> None:
         dpg.add_input_text(tag="notes", hint="Notes", width=-1)
     dpg.add_button(label="New Cal Event", tag="new_event", width=-1, height=px(36), callback=app.on_new_event)
     dpg.add_button(label="Stop Logging", tag="log", width=-1, callback=app.on_log)
-    dpg.add_text("No cal event yet", tag="log_text", color=theme.MUTED, wrap=px(345))
+    dpg.add_text("No cal event yet", tag="log_text", color=theme.MUTED, wrap=0)
 
 
 def _plot(app, px) -> None:
@@ -118,14 +174,13 @@ def _plot(app, px) -> None:
     dpg.bind_item_theme("trace", "theme_trace")
 
 
-def _table(px) -> None:
+def _table(app) -> None:
     with dpg.tab(label="Live Data", tag="tab_data"):
-        with dpg.table(tag="table", header_row=True, scrollY=True, freeze_rows=1, borders_innerH=True,
+        with dpg.table(tag="table", header_row=True, scrollY=True, freeze_rows=1, borders_innerH=True, resizable=True,
                        policy=dpg.mvTable_SizingStretchProp, height=-1):
-            for name, weight in zip(LIVE_COLUMNS, (1.4, 1.1, 1.4, 0.7, 1.4, 1.2, 1.5, 1.5, 2.0)):
-                dpg.add_table_column(label=name, init_width_or_weight=weight)
+            _columns(app, "table", LIVE_COLUMNS)
             for r in range(TABLE_ROWS):
-                with dpg.table_row(tag=f"row_{r}", show=False):
+                with dpg.table_row(tag=f"row_{r}", show=r == 0):
                     for c in range(len(LIVE_COLUMNS)):
                         dpg.add_text("", tag=f"cell_{r}_{c}")
         dpg.bind_item_font("table", "font_mono")
@@ -138,11 +193,9 @@ def _events(app, px) -> None:
             for kind, label in (("pdf", "Create Report"), ("csv", "Export CSV"), ("xlsx", "Export XLSX")):
                 dpg.add_button(label=label, tag=f"export_{kind}", user_data=f"dlg_{kind}", callback=app.on_export_dialog)
             dpg.add_text("", tag="export_status", color=theme.MUTED)
-        with dpg.table(tag="events", header_row=True, scrollY=True, freeze_rows=1, borders_innerH=True,
+        with dpg.table(tag="events", header_row=True, scrollY=True, freeze_rows=1, borders_innerH=True, resizable=True,
                        policy=dpg.mvTable_SizingStretchProp, height=-1):
-            for name, weight in (("Event", 0.6), ("Started", 1.6), ("Test name", 2), ("Rows", 0.8),
-                                 ("Operator", 1.2), ("Instrument", 1.8)):
-                dpg.add_table_column(label=name, init_width_or_weight=weight)
+            _columns(app, "events", ("Event", "Started", "Test name", "Rows", "Operator", "Instrument"))
 
 
 def _device(app, px) -> None:

@@ -54,6 +54,9 @@ class Settings:
     export_folder: str = ""
     # serial number -> unit the user confirmed against a reference
     confirmed_units: dict = field(default_factory=dict)
+    window: list = field(default_factory=list)  # left, top, width and height in pixels
+    maximized: bool = False
+    columns: dict = field(default_factory=dict)  # table -> column widths, if the user changed them
 
     def __post_init__(self):
         self.export_folder = self.export_folder or str(documents_folder() / "PyLog3")
@@ -65,8 +68,11 @@ class Settings:
         self.scan_baud = self.scan_baud if self.scan_baud in map(str, BAUD_RATES) else "Auto"
         self.unit = self.unit if self.unit in UNITS else "PSI"
         self.device_unit = self.device_unit if self.device_unit in UNITS else "kPa"
-        if not isinstance(self.confirmed_units, dict):
-            self.confirmed_units = {}
+        for name in ("confirmed_units", "columns"):
+            if not isinstance(getattr(self, name), dict):
+                setattr(self, name, {})
+        if not (isinstance(self.window, list) and [type(n) for n in self.window] == [int] * 4):
+            self.window = []
 
     @classmethod
     def load(cls, path: Path) -> "Settings":

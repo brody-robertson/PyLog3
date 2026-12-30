@@ -25,15 +25,16 @@ from pylog3.drivers.additel161 import BAUD_RATES, Additel161, Module, ProtocolCo
 from pylog3.drivers.simulator import Simulator
 from pylog3.services.acquisition import Acquisition
 from pylog3.services.exporter import export, export_name
-from pylog3.services.logger import EventLogger
+from pylog3.services.logger import COLUMNS, EventLogger
 from pylog3.services.store import Store
-from pylog3.ui import panels, theme
+from pylog3.ui import native, panels, theme
 
 log = logging.getLogger(__name__)
 STATE_COLORS = {
     LinkState.DISCONNECTED: theme.GRAY, LinkState.CONNECTING: theme.AMBER, LinkState.CONNECTED: theme.GREEN,
     LinkState.RECONNECTING: theme.AMBER, LinkState.ERROR: theme.RED,
 }
+PRESSURE_COLORS = {"": theme.CYAN, "near": theme.YELLOW, "over": theme.RED}  # by Identity.warning
 
 
 class App:
@@ -51,6 +52,7 @@ class App:
         self.latest: Sample | None = None
         self.origin: Sample | None = None  # defines plot time zero
         self.tare = 0.0
+        self.step = 0.1  # smallest change the transducer shows, in PSI
         self.paused = False
         self.modules: dict[str, Module] = {}  # by label, from the last scan
         self.busy: set[str] = set()  # background jobs in progress
@@ -61,10 +63,14 @@ class App:
         self.open_report = False  # show the next finished report in the PDF viewer
         self._table_rows = -1
         self.scale = 1.0
+        self.window = None  # its Windows handle
+        self._new_columns = set(panels.WIDTHS)  # tables not drawn since their columns were set
+        self._saved: dict | None = None  # settings as last written
+        self._save_due = 0.0
 
     # ---------------------------------------------------------------- lifecycle
     def run(self, on_frame=None) -> None:
-        self.scale = theme.enable_dpi()
+        self.scale = native.enable_dpi()
         dpg.create_context()
         try:
             # Callbacks run in our loop, so all state stays on this thread.
@@ -72,18 +78,22 @@ class App:
             theme.load_fonts(self.scale)
             theme.build_themes(self.scale)
             panels.build(self)
-            dpg.create_viewport(title=f"PyLog3 {__version__}", width=round(1280 * self.scale), height=round(860 * self.scale),
-                                min_width=round(1040 * self.scale), min_height=round(780 * self.scale))
+            dpg.create_viewport(title=f"PyLog3 {__version__}", **native.opening_place(self.settings.window, self.scale))
             dpg.setup_dearpygui()
             dpg.show_viewport()
-            theme.style_window(dpg.get_viewport_title())
+            self.window = native.find_window(dpg.get_viewport_title())
+            native.style_window(self.window)
             dpg.set_primary_window("main", True)
             self._show_unit()
             if not self.settings.simulate:
                 self.on_scan()
             self.refresh_events()
             self.refresh_controls()
+            if self.settings.maximized:
+                dpg.render_dearpygui_frame()  # the first frame would undo it
+                native.maximize(self.window)
             while dpg.is_dearpygui_running():
+                self._guard(self._layout)
                 self._guard(self._callbacks)
                 self._guard(self._drain)
                 self._guard(self._draw)
@@ -100,7 +110,33 @@ class App:
             self.acq.stop()
             self.acq.join(15)
         self.logger.close(40)
-        self.settings.save(self.settings_path)
+        self.save_settings()
+
+    def save_settings(self) -> None:
+        """Called every two seconds too, as Windows can shut down without closing PyLog3 first."""
+        self._save_due = time.monotonic() + 2
+        for table in panels.WIDTHS.keys() - self._new_columns:
+            panels.note_columns(self, table)
+        state = asdict(self.settings)
+        if state != self._saved:
+            self._saved = state
+            self.settings.save(self.settings_path)
+
+    def _layout(self) -> None:
+        """Runs right after a frame: keep track of the window and the columns the user can move."""
+        for table in [t for t in self._new_columns if dpg.is_item_visible(t)]:
+            panels.default_columns(self, table, resizable=True)
+            self._new_columns.remove(table)
+        panels.limit_halves(self)
+        native.note_place(self.window, self.settings)
+        if time.monotonic() >= self._save_due:
+            self.save_settings()
+
+    def on_reset_columns(self) -> None:
+        self.settings.columns = {}
+        for table in panels.WIDTHS:
+            panels.default_columns(self, table, resizable=False)  # until it is next drawn
+            self._new_columns.add(table)
 
     def _guard(self, step) -> None:
         try:
@@ -152,7 +188,7 @@ class App:
         elif s.device_unit != self.driver_unit:
             return  # converted before the user changed the device unit
         else:
-            self.latest = s
+            self.latest, self.step = s, s.step
             self.history.add(t, s.raw_psi)
             # A reading still queued from the previous event does not count for this one.
             logged = event_id is not None and event_id == self.logger.event.id
@@ -404,6 +440,10 @@ class App:
         if self.selected is None and events:
             self.selected = events[0]["id"]  # newest
         dpg.delete_item("events", children_only=True, slot=1)
+        if not events:
+            with dpg.table_row(parent="events"):  # the column widths are read from the first row
+                for _ in panels.WIDTHS["events"]:
+                    dpg.add_text("")
         for e in events:
             instrument = f"{e['model']} {e['serial']}"
             with dpg.table_row(parent="events"):
@@ -474,6 +514,9 @@ class App:
         self._plot_dirty = True
 
     # ------------------------------------------------------------------ drawing
+    def _fmt(self, psi: float | None) -> str:
+        return units.fmt(psi, self.settings.unit, self.step)
+
     def say(self, text: str) -> None:
         log.info(text)
         self.messages = [*self.messages[-199:], f"{time.strftime('%H:%M:%S')}  {text}"]
@@ -528,12 +571,15 @@ class App:
 
     def _draw_text(self) -> None:
         unit, st = self.settings.unit, self.stats
-        dpg.set_value("pressure", units.fmt(self.latest.raw_psi - self.tare if self.latest else None, unit))
-        dpg.set_value("tare_text", f"TARE ACTIVE: {units.fmt(self.tare, unit)} {unit}" if self.tare else "Tare: off")
+        dpg.set_value("pressure", self._fmt(self.latest.raw_psi - self.tare if self.latest else None))
+        # The maximum concerns the pressure on the transducer, so tare does not count.
+        warning = self.identity.warning(self.latest.raw_psi) if self.latest and self.identity else ""
+        dpg.configure_item("pressure", color=PRESSURE_COLORS[warning])
+        dpg.set_value("tare_text", f"TARE ACTIVE: {self._fmt(self.tare)} {unit}" if self.tare else "Tare: off")
         dpg.configure_item("tare_text", color=theme.AMBER if self.tare else theme.MUTED)
         for tag, value in (("min", st.minimum), ("max", st.maximum), ("avg", st.average)):
-            dpg.set_value(f"stat_{tag}", f"{units.fmt(value, unit)} {unit}")
-        dpg.set_value("stat_rate", f"{units.fmt(st.rate, unit)} {unit}/s")
+            dpg.set_value(f"stat_{tag}", f"{self._fmt(value)} {unit}")
+        dpg.set_value("stat_rate", f"{self._fmt(st.rate)} {unit}/s")
         dpg.set_value("stat_count", f"{st.count:,}")
         dpg.set_value("stat_time", str(timedelta(seconds=int(st.elapsed))))
         event = self.logger.event
@@ -549,7 +595,7 @@ class App:
         dpg.configure_item("log_text", color=theme.AMBER if self.logger.active else theme.MUTED)
 
     def _draw_table(self) -> None:
-        rows = self.logger.recent()[::-1]
+        rows = self.logger.recent()[::-1] or [("",) * len(COLUMNS)]
         for r in range(panels.TABLE_ROWS):
             dpg.configure_item(f"row_{r}", show=r < len(rows))
             if r < len(rows):
@@ -581,8 +627,7 @@ class App:
             if point:
                 t, psi = point
                 clock = self.origin.timestamp + timedelta(seconds=t)
-                unit = self.settings.unit
-                text = f"{clock:%H:%M:%S}.{clock.microsecond // 1000:03d}  {t:.2f} s  {units.fmt(psi - self.tare, unit)} {unit}"
+                text = f"{clock:%H:%M:%S}.{clock.microsecond // 1000:03d}  {t:.2f} s  {self._fmt(psi - self.tare)} {self.settings.unit}"
         dpg.set_value("hover", text)
 
 

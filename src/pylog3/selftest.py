@@ -3,12 +3,14 @@
 """Drives the real window through a simulated session (also used on the .exe)."""
 
 import json
+import re
 import time
 from pathlib import Path
 
 import dearpygui.dearpygui as dpg
 from openpyxl import load_workbook
 
+from pylog3.config import Settings
 from pylog3.core.models import LinkState
 from pylog3.ui import theme
 from pylog3.ui.app import App
@@ -30,6 +32,7 @@ def run(folder: Path) -> int:
         app.on_connect()
         yield 1.5
         checks["connected"] = app.state is LinkState.CONNECTED and app.latest is not None
+        checks["one_decimal"] = bool(re.fullmatch(r"-?[\d,]+\.\d", dpg.get_value("pressure")))
         checks["stats_wait"] = app.stats.count == 0 and app.stats.average is None and app.stats.rate is None
         app.on_new_event()
         checks["name_required"] = not app.logger.active
@@ -74,6 +77,7 @@ def run(folder: Path) -> int:
         app.on_connect()
         yield 1
         checks["disconnected"] = app.state is LinkState.DISCONNECTED and app.acq is None
+        checks["window_remembered"] = len(Settings.load(settings).window) == 4
         checks["no_alert"] = not dpg.get_value("alert")
 
     steps = script()
@@ -91,7 +95,7 @@ def run(folder: Path) -> int:
                 dpg.stop_dearpygui()
 
     app.run(on_frame)
-    passed = len(checks) == 14 and all(checks.values())
+    passed = len(checks) == 16 and all(checks.values())
     result = {"passed": passed, "fps": round(frames / (time.monotonic() - started), 1), "checks": checks}
     (folder / "result.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
     return 0 if passed else 1

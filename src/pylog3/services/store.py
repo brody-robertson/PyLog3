@@ -12,6 +12,8 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
+from pylog3.core import units
+
 VERSION = 1
 SCHEMA = """
 BEGIN IMMEDIATE;
@@ -107,6 +109,21 @@ class Store:
         if row is None:
             raise LookupError(f"Cal Event {event_id} is not in the database")
         return row
+
+    def step(self, event) -> float:
+        """The smallest change in an event's readings, in PSI: 0.1 if the transducer sent 500.1."""
+        unit = event["device_unit"]
+        with self.connect() as conn:
+            for decimals in range(7):
+                scale = units.from_psi(10**decimals, unit)
+                if not conn.execute(
+                    "SELECT EXISTS (SELECT 1 FROM sample WHERE event_id = :id AND ("
+                    "abs(raw_psi * :scale - round(raw_psi * :scale)) > 0.001"
+                    " OR abs(tare_psi * :scale - round(tare_psi * :scale)) > 0.001))",
+                    {"id": event["id"], "scale": scale},
+                ).fetchone()[0]:
+                    return units.to_psi(10.0**-decimals, unit)
+        return 0.01  # PyLog3 0.1.1 and older did not round simulated readings
 
     def samples(self, event_id: int, last_seq: int, page: int = 5000) -> Iterator[tuple]:
         """Rows 1..last_seq, read in pages so a long export never blocks logging."""

@@ -22,6 +22,7 @@ LEFT, RIGHT = 40, 752
 class Summary:
     """Statistics over every reading, on tared PSI values."""
 
+    step: float  # sets the decimals: see core/units.py
     count: int = 0
     gaps: int = 0
     paused: bool = False
@@ -37,16 +38,16 @@ class Summary:
     history: History = field(default_factory=History)
 
 
-def summarize(samples) -> Summary:
-    s, previous, step = Summary(), None, None
+def summarize(samples, step: float) -> Summary:
+    s, previous, usual = Summary(step), None, None
     for _, _, _, t, raw, tare, unit, _, _ in samples:
         if previous is not None:
             now = t - previous
             # A stop and restart leaves no rows, only a jump in time.
-            if step is not None and now > 1.5 and now > 3 * step:
+            if usual is not None and now > 1.5 and now > 3 * usual:
                 s.paused = True
                 s.history.gap(t - now / 2)
-            step = now
+            usual = now
         previous = s.duration = t
         s.unit = unit
         if unit not in s.units:
@@ -71,8 +72,8 @@ def summarize(samples) -> Summary:
     return s
 
 
-def write_report(store: Store, event, target: Path) -> None:
-    s = summarize(store.samples(event["id"], event["row_count"]))
+def write_report(store: Store, event, step: float, target: Path) -> None:
+    s = summarize(store.samples(event["id"], event["row_count"]), step)
     if not s.count:
         raise ValueError(f"Cal Event {event['id']} has no readings to report")
     page = Page(LETTER[::-1])
@@ -149,11 +150,11 @@ def _statistics(page: Page, s: Summary, y: float) -> float:
         x = LEFT + 10 + i * 130
         page.text(x, y + 31, label, 8, SOFT)
         page.text(x + 48, y + 31, note, 8, MUTED)
-        number = fmt(value, unit)
+        number = fmt(value, unit, s.step)
         page.text(x, y + 11, number, 15, bold=True)
         page.text(x + 3 + text_width(number, 15, True), y + 11, unit, 9, SOFT)
-    small = ((f"Start ({unit})", fmt(s.first, unit)), (f"End ({unit})", fmt(s.last, unit)),
-             (f"Change ({unit})", f"{'+' if s.last > s.first else ''}{fmt(s.last - s.first, unit)}"),
+    small = ((f"Start ({unit})", fmt(s.first, unit, s.step)), (f"End ({unit})", fmt(s.last, unit, s.step)),
+             (f"Change ({unit})", f"{'+' if s.last > s.first else ''}{fmt(s.last - s.first, unit, s.step)}"),
              ("Readings", f"{s.count:,}"), ("Missed", f"{s.gaps:,}"))
     for i, (label, value) in enumerate(small):
         x = LEFT + 404 + i * 64
@@ -201,7 +202,7 @@ def _graph(page: Page, s: Summary, x0: float, y0: float, x1: float, y1: float) -
         x, y = px(t / per), py(from_psi(psi, unit))
         page.dot(x, y, "#ffffff", 4)
         page.dot(x, y, TRACE, 2.75)
-        text = f"{word} {fmt(psi, unit)}"
+        text = f"{word} {fmt(psi, unit, s.step)}"
         half = text_width(text, 8, True) / 2
         x, y = min(max(x, x0 + half + 2), x1 - half), y + (-14 if below else 7)
         page.box(x - half - 1, y - 1.5, 2 * half + 2, 8.5, "#ffffff")  # keep grid lines off the label
@@ -211,7 +212,7 @@ def _graph(page: Page, s: Summary, x0: float, y0: float, x1: float, y1: float) -
 def _footer(page: Page, s: Summary) -> None:
     notes = []
     if any(s.tares):
-        values = ", ".join(f"{fmt(t, s.unit)}" for t in s.tares)
+        values = ", ".join(fmt(t, s.unit, s.step) for t in s.tares)
         notes.append(f"Pressures are after tare ({values} {s.unit}).")
     if len(s.units) > 1:
         notes.append(f"Displayed unit changed during the event ({', '.join(s.units)}); this report uses {s.unit}.")

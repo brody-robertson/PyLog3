@@ -6,6 +6,7 @@ import pytest
 
 from pylog3.core import units
 from pylog3.core.history import History
+from pylog3.core.models import Identity
 from pylog3.core.stats import SessionStats
 
 
@@ -16,6 +17,28 @@ from pylog3.core.stats import SessionStats
 def test_one_atmosphere(unit, value):
     assert units.to_psi(value, unit) == pytest.approx(14.6959488, rel=1e-5)
     assert units.from_psi(units.to_psi(value, unit), unit) == pytest.approx(value)
+
+
+@pytest.mark.parametrize("psi,unit,step,text", [
+    (500.1, "PSI", 0.1, "500.1"), (500, "PSI", 0.1, "500.0"), (500.12, "PSI", 0.01, "500.12"),
+    (12345, "PSI", 1, "12,345"), (30_000, "PSI", 100, "30,000"),
+    # In another unit: the fewest decimals that still show every step of the transducer.
+    (500.1, "bar", 0.1, "34.481"), (500.1, "mmHg", 0.1, "25,863"),
+    (units.to_psi(101.3, "kPa"), "kPa", units.to_psi(0.1, "kPa"), "101.3"),
+    (-0.04, "PSI", 0.1, "0.0"), (None, "PSI", 0.1, "---"),
+])
+def test_decimals_follow_the_transducer(psi, unit, step, text):
+    assert units.fmt(psi, unit, step) == text
+
+
+@pytest.mark.parametrize("maximum,psi,level", [
+    (30_000, 24_999.9, ""), (30_000, 25_000, "near"), (30_000, 29_999.9, "near"), (30_000, 30_000, "over"), (30_000, 36_000, "over"),
+    (600, 499.9, ""), (600, 500, "near"), (600, 600, "over"),  # small range: its top sixth
+    (units.to_psi(206.8427, "MPa"), units.to_psi(2068.427, "bar"), "over"),
+    (None, 99_999, ""), (0, 0, ""),
+])
+def test_warning_near_and_over_the_maximum(maximum, psi, level):
+    assert Identity("Additel 161", "1", maximum=maximum).warning(psi) == level
 
 
 def test_stats_and_slope():

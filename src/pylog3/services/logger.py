@@ -35,13 +35,13 @@ class CalEvent:
     first_mono: float | None = None
 
 
-def format_row(name: str, row: tuple) -> tuple:
-    """Database row -> COLUMNS."""
+def format_row(name: str, row: tuple, step: float) -> tuple:
+    """Database row -> COLUMNS. step sets the decimals: see core/units.py."""
     event_id, _seq, timestamp, elapsed, raw, tare, unit, source, status = row
     return (
         str(event_id), timestamp, f"{elapsed:.3f}",
-        "" if raw is None else f"{units.from_psi(raw - tare, unit):.6f}", unit,
-        "" if raw is None else f"{raw:.6f}", f"{tare:.6f}", name, source, status,
+        "" if raw is None else units.fmt(raw - tare, unit, step, ""), unit,
+        "" if raw is None else units.fmt(raw, "PSI", step, ""), units.fmt(tare, "PSI", step, ""), name, source, status,
     )
 
 
@@ -154,7 +154,8 @@ class EventLogger:
         with self._lock:
             for event, count, first in state.values():
                 event.rows, event.first_mono = count, first
-            self._recent.extend(format_row(self.event.name, r) for r in rows if r[0] == self.event.id)
+            self._recent.extend(format_row(self.event.name, r, sample.step)
+                                for r, (*_, sample) in zip(rows, batch) if r[0] == self.event.id)
         return None
 
     def _abandon(self, lost: int, error: Exception, item):

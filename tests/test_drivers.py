@@ -90,11 +90,28 @@ def test_replies_captured_from_a_real_module():
     assert ident.serial == "DPSE000X00000" and ident.firmware == "DPS-EX V00.00.00.13"
     assert (ident.range, ident.sensor_type, ident.unit) == ("0 to 30,000 PSI", "gauge", "PSI")
     assert d.device_unit == "PSI" and d.read_psi() == 1.5  # not the kPa default
+    assert ident.maximum == 30_000 and d.step == 0.1
 
 
 def test_unit_change_on_the_module_is_followed():
     d = make({**REAL, b"001:R:MRMD\0": b"1:F:MRMD: 1.0:MPA\0"})
     assert d.read_psi() == pytest.approx(145.0377, rel=1e-5)
+    assert d.step == pytest.approx(14.50377, rel=1e-5)
+
+
+@pytest.mark.parametrize("text,step", [("500.1", 0.1), ("500.12", 0.01), ("500", 1), ("-0.0", 0.1), ("5.0E+2", 10)])
+def test_step_is_the_last_decimal_place_sent(text, step):
+    d = make({b"001:R:MRMD\0": f"1:F:MRMD:{text:>8}:PSI\0".encode()})
+    assert d.read_psi() == float(text) and d.step == pytest.approx(step)
+
+
+@pytest.mark.parametrize("fields,text,maximum", [
+    (["0.0000PSI", "30000.0000PSI", "G", "3"], "0 to 30,000 PSI", 30_000),
+    (["-0.1MPA", "2.5MPA"], "-0.1 to 2.5 MPA", pytest.approx(362.594, abs=0.001)),
+    (["0", "100"], "0 to 100", None), (["0.0FURLONG", "1.0FURLONG"], "0 to 1 FURLONG", None), ([], "", None), (["1.2.3PSI", "x"], "1.2.3PSI:x", None),
+])
+def test_range_and_maximum(fields, text, maximum):
+    assert a.parse_range(fields) == (text, maximum)
 
 
 @pytest.mark.parametrize("frame,error", [
@@ -155,3 +172,7 @@ def test_simulator_profile():
     sim.open()
     now[0] = 10.0
     assert sim.read_psi() == pytest.approx(5000)
+    noisy = Simulator(clock=lambda: 10.0)
+    noisy.open()
+    assert all(v == round(v, 1) for v in (noisy.read_psi() for _ in range(50)))  # one decimal, like a real module
+    assert sim.identify().maximum < max(values)

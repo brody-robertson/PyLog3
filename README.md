@@ -9,10 +9,12 @@ calibration events in SQLite and exports to CSV/XLSX.
 
 - Finds connected transducers by itself, including baud rate and unit
 - Large live readout, statistics, rate of change and software tare
+- Shows the decimals the transducer sends, and turns yellow, then red, near its maximum pressure
 - Real-time plot with a hover readout
 - Numbered calibration events, each exportable to CSV or XLSX
 - One-page PDF report with a graph and statistics
 - Survives a cable unplug: reconnects and records the gap
+- Adjustable layout that is remembered, like the window's size and position
 - Simulation Mode, so you can try everything without hardware
 - One portable `.exe`, with its database beside it
 
@@ -29,7 +31,8 @@ The `.exe` is not code-signed, so Windows SmartScreen may warn the first time.
 
 ## Try it without hardware
 
-1. Leave **Simulation Mode** ticked and press **Connect**. A 0-30,000 psi test runs in a loop.
+1. Leave **Simulation Mode** ticked and press **Connect**. A 0-30,000 psi test runs in a loop. It goes just
+   over the maximum for a few seconds, to show the red warning.
 2. Enter a test name and press **New Cal Event**. Logging starts at once.
 3. Tick **Simulate faults** before connecting to see timeouts and unplugs handled.
 
@@ -54,6 +57,17 @@ stay off until you check the reading against a known pressure and confirm the un
 
 **Hazardous areas.** Additel's datasheet says the intrinsically safe ADT161Ex keeps its ATEX conformity only with
 its ADT226Ex or ADT227Ex. Do not use one with a PC in a hazardous area.
+
+## The window
+
+- **Layout.** Drag the line between the left and right halves to resize them. The current pressure and cal event
+  sections always share one width. The column edges in the tables can be dragged too. **Reset Column Sizes** on the
+  About tab restores all default widths.
+- **Decimals.** Pressures have as many decimals as the transducer sends: one if it reports 500.1, two if it reports
+  500.12. In another unit they have just enough to show each step. Exports and reports do the same.
+- **Maximum pressure.** The current pressure turns yellow within 5,000 psi of the transducer's maximum, and red at or
+  above it. On a transducer under 10,000 psi, yellow starts at the top sixth of its range. The color goes by the
+  pressure before tare, and never changes if the module does not report its range.
 
 ## Calibration events
 

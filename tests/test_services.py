@@ -12,6 +12,7 @@ import pytest
 from openpyxl import load_workbook
 
 from pylog3.config import Settings
+from pylog3.core import units
 from pylog3.core.history import History
 from pylog3.core.models import Identity, LinkState, Sample
 from pylog3.core.stats import SessionStats
@@ -32,7 +33,7 @@ def sample(i, psi=100.0, status="OK"):
 DETAILS = {
     "name": "=Hydro #1/a", "operator": "Op", "notes": "Notes", "started": "2026-01-02T03:04:05.000-05:00",
     "model": "Additel 161", "serial": "123", "firmware": "", "range": "", "sensor_type": "gauge",
-    "simulated": False, "device_unit": "kPa", "app_version": "t",
+    "simulated": False, "device_unit": "PSI", "app_version": "t",
 }
 
 
@@ -59,7 +60,7 @@ def test_event_is_stored_and_exported(store, tmp_path):
     event = logger.new_event(DETAILS, 10.0, "bar")
     logger.submit(sample(0))
     logger.submit(sample(1, None, "GAP: no reply"))
-    logger.submit(sample(2, 24.503773773))
+    logger.submit(sample(2, 24.5))
     logger.stop()
     logger.submit(sample(3))
     wait_for(lambda: messages)
@@ -71,15 +72,18 @@ def test_event_is_stored_and_exported(store, tmp_path):
     rows = rows_of(store, event.id)
     assert [r[1] for r in rows] == [1, 2, 3, 4]
     assert [round(r[3], 3) for r in rows] == [0, 0.1, 0.2, 0.9]
-    assert rows[1][4] is None and rows[2][4] == 24.503773773  # full precision
+    assert rows[1][4] is None and rows[2][4] == 24.5
+    assert [r[2] for r in logger.recent()][:4] == ["0.000", "0.100", "0.200", "0.900"]
+    assert [(r[3], r[5], r[6]) for r in logger.recent()] == [
+        ("6.205", "100.0", "10.0"), ("", "", "10.0"), ("1.000", "24.5", "10.0"), ("5.0", "5.0", "0.0")]
 
     path = export(store, 1, tmp_path / "e.csv")
     with path.open(newline="", encoding="utf-8") as f:
         data = list(csv.DictReader(f))
     assert tuple(data[0]) == COLUMNS and len(data) == 4
     assert data[1]["pressure"] == data[1]["raw_psi"] == "" and data[1]["status"].startswith("GAP")
-    assert float(data[2]["pressure"]) == pytest.approx(1.0, abs=1e-6)
-    assert (data[3]["pressure"], data[3]["unit"]) == ("5.000000", "PSI")
+    assert (data[2]["pressure"], data[2]["unit"], data[2]["raw_psi"]) == ("1.000", "bar", "24.5")
+    assert (data[3]["pressure"], data[3]["unit"], data[3]["tare_psi"]) == ("5.0", "PSI", "0.0")
     assert export(store, 1, path).name == "e_2.csv"  # never overwrites
 
     book = load_workbook(export(store, 1, tmp_path / "e.xlsx"))
@@ -91,23 +95,41 @@ def test_event_is_stored_and_exported(store, tmp_path):
     assert export_name(store.event(1)) == "CalEvent0001_Hydro_1_a_20260102_030405"
 
 
+@pytest.mark.parametrize("unit,readings,tare,step", [
+    ("PSI", (500, 500.1, None, 499.9), 0, 0.1), ("PSI", (500.1, 500.12), 0, 0.01), ("PSI", (30_000, 0), 0, 1),
+    ("PSI", (500, 501), 0.5, 0.1),  # tare is a reading too
+    ("kPa", (100, 101.3), 0, 0.1), ("MPa", (206.8427, 0), 0, 0.0001), ("inH2O", (400.25,), 0, 0.01),
+])
+def test_step_is_found_in_stored_readings(store, unit, readings, tare, step):
+    event = store.add_event({**DETAILS, "device_unit": unit})
+    psi = [None if r is None else units.to_psi(r, unit) for r in readings]
+    store.add_samples([(event, n, "", n, p, units.to_psi(tare, unit), "PSI", "", "OK") for n, p in enumerate(psi, 1)])
+    assert store.step(store.event(event)) == pytest.approx(units.to_psi(step, unit))
+
+
+def test_old_simulated_readings_get_two_decimals(store):
+    event = store.add_event(DETAILS)  # PyLog3 0.1.1 stored them unrounded
+    store.add_samples([(event, n, "", n, 1000 + n / 7, 0, "PSI", "", "OK") for n in range(1, 50)])
+    assert store.step(store.event(event)) == 0.01
+
+
 def test_report(store, tmp_path):
     logger = EventLogger(store, lambda *m: None)
     odd = {**DETAILS, "name": "Test (1) \\ \u6e2c", "notes": "long " * 300, "simulated": True}
     logger.new_event(odd, 10.0, "bar")
     with pytest.raises(ValueError, match="no readings"):
         export(store, 1, tmp_path / "empty.pdf")
-    for i, psi in enumerate([110, 10, None, 510, 210]):
+    for i, psi in enumerate([110, 10, None, 510, 210.5]):
         logger.submit(sample(i, psi, "GAP: no reply" if psi is None else "OK"))
     logger.stop()
     logger.resume(0.0, "PSI")
     logger.submit(sample(600, 40.0))  # after a pause of about a minute
     assert logger.close(5)
 
-    s = summarize(store.samples(1, 6))
+    s = summarize(store.samples(1, 6), 0.1)
     assert (s.count, s.gaps, s.paused, s.first, s.last) == (5, 1, True, 100, 40)
     assert s.minimum[1] == 0 and s.maximum == (pytest.approx(0.3), 500)
-    assert s.average == pytest.approx((100 + 0 + 500 + 200 + 40) / 5)
+    assert s.average == pytest.approx((100 + 0 + 500 + 200.5 + 40) / 5)
     assert (s.unit, s.units, s.tares) == ("PSI", ["bar", "PSI"], [10.0, 0.0])
     assert sum(v != v for v in s.history.view(0)[1]) == 2  # the line breaks twice
 
@@ -117,7 +139,7 @@ def test_report(store, tmp_path):
     offsets = [int(line[:10]) for line in data[start:].splitlines()[3:10]]
     assert data[start:].startswith(b"xref") and all(data[o:].startswith(b"%d 0 obj" % n) for n, o in enumerate(offsets, 1))
     text = zlib.decompress(data.split(b"stream\n")[1].split(b"\nendstream")[0]).decode("latin-1")
-    assert r"(Test \(1\) \\ ?)" in text and "SIMULATED DATA" in text and "(500.00)" in text
+    assert r"(Test \(1\) \\ ?)" in text and "SIMULATED DATA" in text and "(500.0)" in text
     assert not list(tmp_path.glob("*.partial"))
 
 
@@ -241,7 +263,7 @@ def test_eight_hours_of_samples(store):
 class Script:
     """Driver that plays back a list of values and exceptions."""
 
-    device_unit, source = "PSI", "TEST"
+    device_unit, source, step = "PSI", "TEST", 0.5
 
     def __init__(self, steps, serials=("A",)):
         self.steps, self.serials, self.opens, self.closed = list(steps), list(serials), 0, False
@@ -278,7 +300,7 @@ def run(driver, until, interval=0.002):
 
 def test_timeout_makes_gap_and_continues():
     samples, states, _ = run(Script([1.0, ReadTimeout("x"), 2.0]), lambda s, e: len(s) >= 3)
-    assert [s.raw_psi for s in samples[:3]] == [1.0, None, 2.0]
+    assert [s.raw_psi for s in samples[:3]] == [1.0, None, 2.0] and samples[0].step == 0.5
     assert states == [LinkState.CONNECTING, LinkState.CONNECTED, LinkState.DISCONNECTED]
 
 
@@ -308,8 +330,11 @@ def test_schedule_does_not_drift():
 
 def test_settings_round_trip_and_repair(tmp_path):
     path = tmp_path / "s.json"
-    Settings(scan_baud="38400", confirmed_units={"1": "kPa"}).save(path)
-    assert Settings.load(path).scan_baud == "38400"
+    saved = Settings(scan_baud="38400", confirmed_units={"1": "kPa"}, window=[-8, 0, 960, 1040], columns={"events": [1, 2.5]})
+    saved.save(path)
+    assert Settings.load(path) == saved
+    path.write_text('{"window": [1, 2, 3], "columns": [4]}')
+    assert (Settings.load(path).window, Settings.load(path).columns) == ([], {})
     path.write_text('{"scan_baud": "7", "baud": 9600, "interval": 99, "unit": "x", "old": 1}')
     s = Settings.load(path)
     assert (s.scan_baud, s.interval, s.unit) == ("Auto", 10.0, "PSI")

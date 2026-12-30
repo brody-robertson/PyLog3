@@ -18,6 +18,7 @@ import math
 import re
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
+from decimal import Decimal
 
 import serial
 
@@ -71,8 +72,8 @@ def parse_reply(frame: bytes, address: int, command: str) -> list[str]:
     return fields[3:]
 
 
-def parse_reading(fields: list[str]) -> tuple[float, str]:
-    """MRMD data -> value and the unit sent with it ("" if there is none)."""
+def parse_reading(fields: list[str]) -> tuple[float, float, str]:
+    """MRMD data -> value, its last decimal place (0.1 for 500.1) and its unit ("" if none is sent)."""
     try:
         value = float(fields[0])
     except (IndexError, ValueError):
@@ -83,16 +84,17 @@ def parse_reading(fields: list[str]) -> tuple[float, str]:
     unit = units.lookup(name)
     if name and unit is None:
         raise ProtocolError(f"the module is set to an unsupported unit: {name}")
-    return value, unit or ""
+    return value, 10.0 ** Decimal(fields[0]).as_tuple().exponent, unit or ""
 
 
-def format_range(fields: list[str]) -> str:
-    """["0.0000PSI", "30000.0000PSI", ...] -> "0 to 30,000 PSI"."""
-    ends = [re.fullmatch(r"(-?[\d.]+)\s*(\D*)", f) for f in fields[:2]]
+def parse_range(fields: list[str]) -> tuple[str, float | None]:
+    """["0.0000PSI", "30000.0000PSI", ...] -> "0 to 30,000 PSI" and the maximum in PSI, if known."""
+    ends = [re.fullmatch(r"(-?\d+\.?\d*)\s*(\D*)", f) for f in fields[:2]]
     if len(ends) < 2 or not all(ends):
-        return ":".join(fields)
+        return ":".join(fields), None
     low, high = (float(m[1]) for m in ends)
-    return f"{low:,.10g} to {high:,.10g} {ends[1][2]}".strip()
+    unit = units.lookup(ends[1][2])
+    return f"{low:,.10g} to {high:,.10g} {ends[1][2]}".strip(), units.to_psi(high, unit) if unit else None
 
 
 class Additel161:
@@ -100,6 +102,7 @@ class Additel161:
         self.config = config
         self.device_unit = device_unit
         self.source = f"ADT161@{config.port}"
+        self.step = 0.1
         self._factory = serial_factory
         self._port = None
 
@@ -152,15 +155,17 @@ class Additel161:
                 extra[command] = self._query(command)
             except (ReadTimeout, ProtocolError):
                 extra[command] = []
-        _, unit = parse_reading(self._query(READ_PRESSURE))
+        unit = parse_reading(self._query(READ_PRESSURE))[2]
         self.device_unit = unit or self.device_unit
         self.source = f"ADT161 SN {number}"
         kind = ":".join(extra["OSENS"])
-        return Identity("Additel 161", number, ":".join(extra["OVER"]), format_range(extra["ORAN"]),
-                        SENSOR_TYPES.get(kind, kind), unit)
+        text, maximum = parse_range(extra["ORAN"])
+        return Identity("Additel 161", number, ":".join(extra["OVER"]), text, SENSOR_TYPES.get(kind, kind), unit,
+                        maximum=maximum)
 
     def read_psi(self) -> float:
-        value, unit = parse_reading(self._query(READ_PRESSURE))
+        value, step, unit = parse_reading(self._query(READ_PRESSURE))
+        self.step = units.to_psi(step, unit or self.device_unit)
         return units.to_psi(value, unit or self.device_unit)
 
 
