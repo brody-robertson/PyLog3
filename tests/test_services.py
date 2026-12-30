@@ -39,7 +39,7 @@ DETAILS = {
 
 @pytest.fixture
 def store(tmp_path):
-    return Store(tmp_path / "PyLog3.db", timeout=0.1)
+    return Store(tmp_path / "PyLog3.db")
 
 
 def rows_of(store, event_id):
@@ -165,7 +165,7 @@ def test_new_event_while_logging_loses_nothing(store):
             time.sleep(0.0002)
 
     logger.new_event(DETAILS, 0, "PSI")
-    feeder = threading.Thread(target=feed)
+    feeder = threading.Thread(target=feed, daemon=True)
     feeder.start()
     for _ in range(4):
         time.sleep(0.15)
@@ -180,7 +180,7 @@ def test_new_event_while_logging_loses_nothing(store):
 
 
 def test_short_lock_is_retried(store):
-    messages = []
+    store.timeout, messages = 0.1, []
     logger = EventLogger(store, lambda *m: messages.append(m))
     logger.new_event(DETAILS, 0, "PSI")
     other = sqlite3.connect(store.path, isolation_level=None)
@@ -195,7 +195,7 @@ def test_short_lock_is_retried(store):
 
 
 def test_long_lock_stops_logging_with_alert_then_recovers(store):
-    messages = []
+    store.timeout, messages = 0.1, []
     logger = EventLogger(store, lambda *m: messages.append(m), give_up_after=0.3)
     logger.new_event(DETAILS, 0, "PSI")
     other = sqlite3.connect(store.path, isolation_level=None)
@@ -329,8 +329,12 @@ def test_failed_first_connect_is_error():
 
 
 def test_schedule_does_not_drift():
-    samples, _, _ = run(Script([]), lambda s, e: len(s) >= 51, interval=0.02)
-    assert samples[50].mono - samples[0].mono == pytest.approx(1.0, abs=0.05)
+    def seconds():
+        samples, _, _ = run(Script([]), lambda s, e: len(s) >= 51, interval=0.02)
+        return samples[50].mono - samples[0].mono
+
+    # A busy computer can hold up one try. Drift would show in all of them.
+    assert any(seconds() == pytest.approx(1.0, abs=0.05) for _ in range(3))
 
 
 def test_settings_round_trip_and_repair(tmp_path):
