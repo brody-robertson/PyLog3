@@ -3,7 +3,7 @@
 Bug reports and pull requests are welcome.
 
 **Reporting a bug.** Include the PyLog3 version, your Windows version, the module's firmware version (Device tab)
-and the text from the Messages tab. Remove serial numbers and calibration data you do not want to publish.
+and the text from the Messages tab. Remove serial numbers and recorded data you do not want to publish.
 
 **Changing code.**
 

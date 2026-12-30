@@ -11,11 +11,14 @@ build/
 dist/
 *.exe
 
-# Calibration data: never publish
+# Recorded data: never publish
 *.db
 *.db-journal
 *.db-wal
 *.db-shm
+Recording*.csv
+Recording*.pdf
+Recording*.xlsx
 CalEvent*.csv
 CalEvent*.pdf
 CalEvent*.xlsx

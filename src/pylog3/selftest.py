@@ -49,7 +49,7 @@ def run(folder: Path) -> int:
         yield 3
         dpg.output_frame_buffer(str(folder / "screenshot.png"))
         yield 1
-        dpg.set_value("test_name", "Second event")
+        dpg.set_value("test_name", "Second recording")
         app.on_new_event()  # while still logging
         yield 1.5
         app.on_log()  # stop, then resume the same event

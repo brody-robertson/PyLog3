@@ -18,7 +18,7 @@ ABOUT = f"""PyLog3 {__version__}
 This program is free software under the GNU General Public License, version 3. You may share and change it under the terms of that license. It comes with ABSOLUTELY NO WARRANTY. See the LICENSE and THIRD_PARTY_NOTICES.txt files supplied with it.
 
 PyLog3 is an independent project, not affiliated with or endorsed by Additel."""
-LIVE_COLUMNS = COLUMNS[1:]  # every row is from the current event
+LIVE_COLUMNS = COLUMNS[1:]  # every row is from the current recording
 # Default widths of the columns that can be dragged, in pixels before display scaling.
 WIDTHS = {
     "layout": (372, 880),  # the left half of the window keeps its width; the right one takes the rest
@@ -192,9 +192,9 @@ def _logging(app, px) -> None:
     with dpg.group(horizontal=True):
         dpg.add_input_text(tag="operator", hint="Operator", default_value=app.settings.operator, width=px(120), callback=app.on_setting)
         dpg.add_input_text(tag="notes", hint="Notes", width=-1)
-    dpg.add_button(label="New Cal Event", tag="new_event", width=-1, height=px(36), callback=app.on_new_event)
+    dpg.add_button(label="New Recording", tag="new_event", width=-1, height=px(36), callback=app.on_new_event)
     dpg.add_button(label="Stop Logging", tag="log", width=-1, callback=app.on_log)
-    dpg.add_text("No cal event yet", tag="log_text", color=theme.MUTED, wrap=0)
+    dpg.add_text("No recording yet", tag="log_text", color=theme.MUTED, wrap=0)
 
 
 def _plot(app, px) -> None:
@@ -226,17 +226,17 @@ def _table(app) -> None:
 
 
 def _events(app, px) -> None:
-    with dpg.tab(label="Cal Events", tag="tab_events"):
+    with dpg.tab(label="Recordings", tag="tab_events"):
         with dpg.group(horizontal=True, tag="row_events"):
             with dpg.group(horizontal=True, tag="row_export"):
-                dpg.add_input_text(tag="search", hint="Search events", width=px(150), callback=app.refresh_events)
+                dpg.add_input_text(tag="search", hint="Search recordings", width=px(150), callback=app.refresh_events)
                 with dpg.group(horizontal=True):
                     for kind, (label, _) in EXPORTS.items():
                         dpg.add_button(label=label, tag=f"export_{kind}", user_data=kind, callback=app.on_export)
             dpg.add_text("", tag="export_status", color=theme.MUTED)
         with dpg.table(tag="events", header_row=True, scrollY=True, freeze_rows=1, borders_innerH=True,
                        policy=dpg.mvTable_SizingStretchProp, height=-1, inner_width=px(sum(WIDTHS["events"]))):
-            _columns(app, "events", ("Event", "Started", "Test name", "Rows", "Operator", "Instrument"))
+            _columns(app, "events", ("No.", "Started", "Test name", "Rows", "Operator", "Instrument"))
             blank_event()
 
 

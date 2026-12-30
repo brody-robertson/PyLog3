@@ -64,7 +64,7 @@ def test_event_is_stored_and_exported(store, tmp_path):
     logger.stop()
     logger.submit(sample(3))
     wait_for(lambda: messages)
-    assert messages == [("stopped", "Saved 3 rows in Cal Event 1")]
+    assert messages == [("stopped", "Saved 3 rows in Recording 1")]
     logger.resume(0.0, "PSI")  # same event, new tare and unit
     logger.submit(sample(9, 5.0))
     assert logger.close(5)
@@ -92,12 +92,12 @@ def test_event_is_stored_and_exported(store, tmp_path):
     assert export(store, 1, path).read_bytes() == written  # replaced: Windows has asked the user first
 
     book = load_workbook(export(store, 1, tmp_path / "e.xlsx"))
-    info = {r[0].value: r[1].value for r in book["Cal Event"]}
+    info = {r[0].value: r[1].value for r in book["Recording"]}
     assert (info["Operator"], info["Serial number"], info["Rows"]) == ("Op", "123", 4)
     sheet = book["Data 1"]
     assert sheet.max_row == 5 and sheet["D2"].data_type == "n" and sheet["D3"].value is None
     assert sheet["H2"].data_type == "s" and not list(tmp_path.glob("*.partial"))
-    assert export_name(store.event(1)) == "CalEvent0001_Hydro_1_a_20260102_030405"
+    assert export_name(store.event(1)) == "Recording0001_Hydro_1_a_20260102_030405"
 
 
 @pytest.mark.parametrize("unit,readings,tare,step", [

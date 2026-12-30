@@ -1,7 +1,7 @@
 # <img src="docs/icon.svg" width="40" align="top" alt=""> PyLog3
 
 Windows desktop app for real-time pressure logging and graphing with Additel 161 transducers. Stores
-calibration events in SQLite and exports to CSV/XLSX.
+recordings in SQLite and exports to CSV/XLSX. Use it for pressure tests and calibrations, or as a chart recorder.
 
 ![PyLog3 logging a simulated 30,000 psi test](docs/screenshot.png)
 
@@ -11,7 +11,7 @@ calibration events in SQLite and exports to CSV/XLSX.
 - Large live readout, statistics, rate of change and software tare
 - Shows the decimals the transducer sends, and turns yellow, then red, near its maximum pressure
 - Real-time plot with a hover readout
-- Numbered calibration events, each exportable to CSV or XLSX
+- Numbered recordings, each exportable to CSV or XLSX
 - One-page PDF report with a graph and statistics
 - Survives a cable unplug: reconnects and records the gap
 - Adjustable, remembered layout that also fits half a screen
@@ -32,7 +32,7 @@ The `.exe` is not code-signed, so Windows SmartScreen may warn the first time.
 ## Try it without hardware
 
 1. Leave **Simulation Mode** ticked and press **Connect**. A 0-30,000 psi test runs in a loop.
-2. Enter a test name and press **New Cal Event**. Logging starts at once.
+2. Enter a test name and press **New Recording**. Logging starts at once.
 3. Tick **Simulate faults** before connecting to see timeouts and unplugs handled.
 
 Simulated rows always have `SIMULATED` in the `source` column.
@@ -51,15 +51,15 @@ are skipped.
 **Read-only.** PyLog3 never sends a command that writes to the module, so it cannot change its zero, calibration,
 address or baud rate.
 
-**Units.** PyLog3 uses the unit the module sends with each reading. If a module does not report one, cal events
-stay off until you check the reading against a known pressure and confirm the unit on the Device tab.
+**Units.** PyLog3 uses the unit the module sends with each reading. If a module does not report one, logging
+stays off until you check the reading against a known pressure and confirm the unit on the Device tab.
 
 **Hazardous areas.** Additel's datasheet says the intrinsically safe ADT161Ex keeps its ATEX conformity only with
 its ADT226Ex or ADT227Ex. Do not use one with a PC in a hazardous area.
 
 ## The window
 
-- **Layout.** Drag the line between the left and right halves to resize them. The current pressure and cal event
+- **Layout.** Drag the line between the left and right halves to resize them. The current pressure and recording
   sections always share one width. The column edges in the tables can be dragged too. **Reset Column Sizes** on the
   About tab restores all default widths.
 - **Half a screen.** Snap the window to one side of the screen, for example with Win+Left. Its parts rearrange to fit,
@@ -70,22 +70,22 @@ its ADT226Ex or ADT227Ex. Do not use one with a PC in a hazardous area.
   On a 30,000 psi transducer, yellow starts at 22,500 psi and red at 25,500 psi. The color goes by the pressure before
   tare, and never changes if the module does not report its range.
 
-## Calibration events
+## Recordings
 
-- **New Cal Event** ends the current event and starts logging into a new, numbered one. Pressed while logging, it
-  switches between two readings, so nothing is lost. Statistics restart with each event.
+- **New Recording** ends the current recording and starts logging into a new, numbered one. Pressed while logging, it
+  switches between two readings, so nothing is lost. Statistics restart with each recording.
 - Average, rate, sample count and elapsed time cover logged readings only. Minimum and maximum are always live.
-- **Stop Logging / Start Logging** pauses and resumes the same event. Unit and tare can be changed while stopped;
+- **Stop Logging / Start Logging** pauses and resumes the same recording. Unit and tare can be changed while stopped;
   every reading keeps the ones used at the time.
-- Operator and notes are saved when the event starts.
-- An event belongs to one module. A different module, or a restart of PyLog3, needs a new event.
-- To report or export, open the **Cal Events** tab, click an event (each shows its start date and time) and press one
+- Operator and notes are saved when the recording starts.
+- A recording belongs to one module. A different module, or a restart of PyLog3, needs a new recording.
+- To report or export, open the **Recordings** tab, click a recording (each shows its start date and time) and press one
   of the buttons. Windows then asks where to save the file, starting in the folder you used last.
   - **Create Report** for a one-page landscape PDF with the test details, a graph, and the maximum, minimum, average,
     start and end pressures. It opens when it is ready.
   - **Export CSV** or **Export XLSX** for every reading. The XLSX also has a sheet with the operator, notes and
     instrument details.
-- Events can be reported and exported while logging.
+- Recordings can be reported and exported while logging.
 
 ## Your data
 

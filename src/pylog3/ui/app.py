@@ -59,7 +59,7 @@ class App:
         self.messages: list[str] = []
         self._plot_dirty = self._text_dirty = True
         self._plot_due = self._text_due = 0.0
-        self.selected: int | None = None  # cal event chosen for export
+        self.selected: int | None = None  # recording chosen for export
         self.open_report = False  # show the next finished report in the PDF viewer
         self._table_rows = -1
         self.scale = 1.0
@@ -357,7 +357,7 @@ class App:
         dpg.set_value("device_unit", self.driver_unit)
         dpg.set_value("confirm", reported or self._unit_confirmed())
         dpg.set_value("unit_note", "The device reports its own unit, so there is nothing to confirm." if reported else
-                      "Most modules report their unit when connected. If one does not, cal events stay off until "
+                      "Most modules report their unit when connected. If one does not, logging stays off until "
                       "you check the reading against a known pressure and confirm the unit here.")
 
     def _unit_confirmed(self) -> bool:
@@ -396,14 +396,14 @@ class App:
         else:
             self.logger.resume(self.tare, self.settings.unit)
             self.alert("")
-            self.say(f"Logging resumed in Cal Event {self.logger.event.id}")
+            self.say(f"Logging resumed in Recording {self.logger.event.id}")
         self._text_dirty = True
         self.refresh_controls()
 
     def on_new_event(self) -> None:
-        """End the current event, if any, and start logging into a new one."""
+        """End the current recording, if any, and start logging into a new one."""
         name = dpg.get_value("test_name").strip()
-        problem = self._log_problem() or ("" if name else "Enter a test name before starting a cal event.")
+        problem = self._log_problem() or ("" if name else "Enter a test name before starting a recording.")
         if problem:
             self.alert(problem)
             return
@@ -415,11 +415,11 @@ class App:
         try:
             event = self.logger.new_event(details, self.tare, self.settings.unit)
         except (sqlite3.Error, OSError) as exc:
-            self.alert(f"Could not start a cal event in {self.store.path}: {exc}")
+            self.alert(f"Could not start a recording in {self.store.path}: {exc}")
             return
-        self.stats.reset()  # statistics describe one event
+        self.stats.reset()  # statistics describe one recording
         self.alert("")
-        self.say(f"Cal Event {event.id} started: {name}")
+        self.say(f"Recording {event.id} started: {name}")
         self.selected = event.id
         self._table_rows = -1
         self._text_dirty = True
@@ -436,7 +436,7 @@ class App:
     def _resume_problem(self) -> str:
         event = self.logger.event
         if event is None or event.device != (self.identity.serial, self.driver_unit):
-            return "Press New Cal Event: this is a different module or device unit."
+            return "Press New Recording: this is a different module or device unit."
         return ""
 
     def refresh_events(self) -> None:
@@ -471,14 +471,14 @@ class App:
         self.refresh_controls()
 
     def _show_selected(self) -> None:
-        text = "No cal events yet"
+        text = "No recordings yet"
         if self.selected:
             event = self.store.event(self.selected)
             text = f"Selected: #{event['id']}  {event_time(event)}"
         dpg.set_value("export_status", text)
 
     def on_export(self, sender, app_data, kind) -> None:
-        """Ask where to save the selected event."""
+        """Ask where to save the selected recording."""
         try:
             event = self.store.event(self.selected)
         except (sqlite3.Error, OSError, LookupError) as exc:
@@ -589,7 +589,7 @@ class App:
         event = self.logger.event
         if event:
             state = "LOGGING" if self.logger.active else "Stopped"
-            dpg.set_value("log_text", f"{state}: Cal Event {event.id}, {event.rows:,} rows\n{event.name}")
+            dpg.set_value("log_text", f"{state}: Recording {event.id}, {event.rows:,} rows\n{event.name}")
             if event.rows != self._table_rows and dpg.is_item_visible("tab_data"):
                 self._table_rows = event.rows
                 self._draw_table()

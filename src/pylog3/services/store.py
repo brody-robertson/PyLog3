@@ -1,6 +1,9 @@
 # SPDX-FileCopyrightText: 2026 brody-robertson
 # SPDX-License-Identifier: GPL-3.0-only
-"""SQLite storage: one row per calibration event, one per reading.
+"""SQLite storage: one row per recording, one per reading.
+
+The tables and the code call a recording an event. Version 0.1.3 and older showed
+it as a "cal event", and their databases still have to open, so the names stay.
 
 The file sits beside PyLog3.exe and may be copied, synced or on a USB stick, so
 it uses the default rollback journal: between commits it is one complete file.
@@ -107,7 +110,7 @@ class Store:
         with self.connect() as conn:
             row = conn.execute(_SELECT + "WHERE e.id = ?", (event_id,)).fetchone()
         if row is None:
-            raise LookupError(f"Cal Event {event_id} is not in the database")
+            raise LookupError(f"Recording {event_id} is not in the database")
         return row
 
     def step(self, event) -> float:

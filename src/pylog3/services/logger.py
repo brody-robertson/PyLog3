@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 brody-robertson
 # SPDX-License-Identifier: GPL-3.0-only
-"""Writes readings to SQLite on its own thread, split into calibration events."""
+"""Writes readings to SQLite on its own thread, split into recordings."""
 
 import logging
 import queue
@@ -17,7 +17,7 @@ from pylog3.services.store import Store
 
 log = logging.getLogger(__name__)
 COLUMNS = (
-    "cal_event", "timestamp", "elapsed_s", "pressure", "unit", "raw_psi", "tare_psi",
+    "recording", "timestamp", "elapsed_s", "pressure", "unit", "raw_psi", "tare_psi",
     "test_name", "source", "status",
 )
 FLUSH_SECONDS = 0.5
@@ -25,12 +25,12 @@ _STOP, _CLOSE = "stop", "close"
 
 
 @dataclass
-class CalEvent:
-    """The event being recorded. rows and first_mono belong to the writer thread."""
+class Recording:
+    """The one being logged to. rows and first_mono belong to the writer thread."""
 
     id: int
     name: str
-    device: tuple  # (serial, device unit): readings from anything else need a new event
+    device: tuple  # (serial, device unit): readings from anything else need a new recording
     rows: int = 0
     first_mono: float | None = None
 
@@ -52,7 +52,7 @@ class EventLogger:
                  recent: int = 200, give_up_after: float = 15.0):
         self.store = store
         self.active = False
-        self.event: CalEvent | None = None
+        self.event: Recording | None = None
         self._on_event = on_event
         self._give_up_after = give_up_after
         self._lock = threading.Lock()  # guards active, event, setup and recent
@@ -61,12 +61,12 @@ class EventLogger:
         self._queue: queue.SimpleQueue = queue.SimpleQueue()
         self._thread: threading.Thread | None = None
 
-    def new_event(self, details: dict, tare_psi: float, unit: str) -> CalEvent:
-        """Create an event and log into it. While already logging, the switch is
+    def new_event(self, details: dict, tare_psi: float, unit: str) -> Recording:
+        """Create a recording and log into it. While already logging, the switch is
         between two readings: none is lost or stored twice. If the database
-        refuses, sqlite3.Error is raised and the current event carries on."""
-        event = CalEvent(self.store.add_event(details), details["name"],
-                         (details["serial"], details["device_unit"]))
+        refuses, sqlite3.Error is raised and the current recording carries on."""
+        event = Recording(self.store.add_event(details), details["name"],
+                          (details["serial"], details["device_unit"]))
         with self._lock:
             self.event = event
             self._recent.clear()
@@ -82,7 +82,7 @@ class EventLogger:
             self.active = True
 
     def submit(self, sample: Sample) -> int | None:
-        """Returns the id of the event the sample was logged to, if any."""
+        """Returns the id of the recording the sample was logged to, if any."""
         with self._lock:
             if not self.active:
                 return None
@@ -127,7 +127,7 @@ class EventLogger:
             if error:
                 item = self._abandon(len(batch), error, item)
             elif item == _STOP:
-                self._on_event("stopped", f"Saved {self.event.rows:,} rows in Cal Event {self.event.id}")
+                self._on_event("stopped", f"Saved {self.event.rows:,} rows in Recording {self.event.id}")
             batch = []
             due = time.monotonic() + FLUSH_SECONDS
 

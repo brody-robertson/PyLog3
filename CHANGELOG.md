@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.4 - 2026-12-30
+
+- Cal events are now called recordings, because PyLog3 is also used for pressure tests and as a chart recorder. The
+  button is **New Recording** and the tab is **Recordings**. Databases of older versions open as before.
+- Exported files have the new name too: they start with `Recording0001`, and the first column in CSV and XLSX files is
+  `recording`. It was `cal_event`.
+
+To update from an older version, close PyLog3 and replace `PyLog3.exe`. Keep `PyLog3.db`, which holds your recordings.
+
 ## 0.1.3 - 2026-12-30
 
 - The window can be as narrow as half a screen, so it can be snapped to one side. Its parts rearrange to fit, and the

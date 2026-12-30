@@ -5,12 +5,12 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "pylog3"
 dynamic = ["version"]
-description = "Windows desktop app for real-time pressure logging and graphing with Additel 161 transducers. Stores calibration events in SQLite and exports to CSV/XLSX."
+description = "Windows desktop app for real-time pressure logging and graphing with Additel 161 transducers. Stores recordings in SQLite and exports to CSV/XLSX."
 readme = "README.md"
 license = "GPL-3.0-only"
 license-files = ["LICENSE", "THIRD_PARTY_NOTICES.txt"]
 authors = [{ name = "brody-robertson" }]
-keywords = ["pressure", "calibration", "data-logger", "additel", "serial"]
+keywords = ["pressure", "calibration", "chart-recorder", "data-logger", "additel", "serial"]
 classifiers = [
     "Development Status :: 4 - Beta",
     "Environment :: Win32 (MS Windows)",

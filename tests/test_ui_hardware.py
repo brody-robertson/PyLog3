@@ -214,7 +214,7 @@ def test_nothing_is_cut_off_in_the_smallest_window(make_app):
         tabs = dpg.get_item_children("bottom", 1)[0]
         for tab in dpg.get_item_children(tabs, 1):
             dpg.set_value(tabs, tab)
-            dpg.set_value("export_status", "Saved CalEvent0001_" + "long_name_" * 9 + ".xlsx")
+            dpg.set_value("export_status", "Saved Recording0001_" + "long_name_" * 9 + ".xlsx")
             yield from [0] * 5  # frames
             found[dpg.get_item_label(tab)] = cut_off(app)
         replies[MRMD] = serial.SerialException("ClearCommError failed (PermissionError(13, 'The device does not work.', None, 22))")

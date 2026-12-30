@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 brody-robertson
 # SPDX-License-Identifier: GPL-3.0-only
-"""One landscape page per calibration event: details, statistics and a large graph."""
+"""One landscape page per recording: details, statistics and a large graph."""
 
 import math
 from dataclasses import dataclass, field
@@ -75,14 +75,14 @@ def summarize(samples, step: float) -> Summary:
 def write_report(store: Store, event, step: float, target: Path) -> None:
     s = summarize(store.samples(event["id"], event["row_count"]), step)
     if not s.count:
-        raise ValueError(f"Cal Event {event['id']} has no readings to report")
+        raise ValueError(f"Recording {event['id']} has no readings to report")
     page = Page(LETTER[::-1])
     y = _header(page, event)
     y = _details(page, event, s, y)
     y = _statistics(page, s, y)
     _graph(page, s, LEFT + 50, 74, RIGHT - 24, y - 30)
     _footer(page, s)
-    target.write_bytes(page.to_bytes(f"Pressure Test Report - {event['name']} - Cal Event {event['id']}"))
+    target.write_bytes(page.to_bytes(f"Pressure Test Report - {event['name']} - Recording {event['id']}"))
 
 
 def time_scale(duration: float) -> tuple[float, str]:
@@ -110,7 +110,7 @@ def _when(stamp: str | None) -> str:
 def _header(page: Page, event) -> float:
     page.text(LEFT, 566, "Pressure Test Report", 17, bold=True)
     page.text(LEFT, 550, fit(event["name"], 11, 440, True), 11, SOFT, bold=True)
-    page.text(RIGHT, 567, f"Cal Event {event['id']}", 12, SOFT, align="right")
+    page.text(RIGHT, 567, f"Recording {event['id']}", 12, SOFT, align="right")
     if event["simulated"]:
         page.text(RIGHT, 550, "SIMULATED DATA - not a real measurement", 10, WARNING, True, "right")
     page.line(LEFT, 542, RIGHT, 542, AXIS, 0.75)
@@ -215,7 +215,7 @@ def _footer(page: Page, s: Summary) -> None:
         values = ", ".join(fmt(t, s.unit, s.step) for t in s.tares)
         notes.append(f"Pressures are after tare ({values} {s.unit}).")
     if len(s.units) > 1:
-        notes.append(f"Displayed unit changed during the event ({', '.join(s.units)}); this report uses {s.unit}.")
+        notes.append(f"Displayed unit changed during the recording ({', '.join(s.units)}); this report uses {s.unit}.")
     if s.gaps or s.paused:
         notes.append("Breaks in the line are missed readings or pauses in logging.")
     page.text(LEFT, 34, fit(" ".join(notes), 8, RIGHT - LEFT), 8, SOFT)

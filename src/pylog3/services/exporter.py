@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 brody-robertson
 # SPDX-License-Identifier: GPL-3.0-only
-"""Export one calibration event from the database to CSV, XLSX or a PDF report."""
+"""Export one recording from the database to CSV, XLSX or a PDF report."""
 
 import csv
 import os
@@ -13,7 +13,7 @@ from pylog3.services.logger import COLUMNS, format_row
 from pylog3.services.report import write_report
 from pylog3.services.store import Store
 
-NUMERIC = {"cal_event", "elapsed_s", "pressure", "raw_psi", "tare_psi"}
+NUMERIC = {"recording", "elapsed_s", "pressure", "raw_psi", "tare_psi"}
 SHEET_ROWS = 1_000_000  # Excel's limit is 1,048,576
 
 
@@ -21,7 +21,7 @@ def export_name(event) -> str:
     """Default file name, without a suffix."""
     name = re.sub(r"[^\w\-]+", "_", event["name"]).strip("_")[:60]
     stamp = event["started"][:19].replace("-", "").replace(":", "").replace("T", "_")
-    return "_".join(filter(None, (f"CalEvent{event['id']:04d}", name, stamp)))
+    return "_".join(filter(None, (f"Recording{event['id']:04d}", name, stamp)))
 
 
 def export(store: Store, event_id: int, target: Path) -> Path:
@@ -51,10 +51,10 @@ def export(store: Store, event_id: int, target: Path) -> Path:
 
 def _to_xlsx(event, rows, target: Path) -> None:
     book = Workbook(write_only=True)
-    details = book.create_sheet("Cal Event")
+    details = book.create_sheet("Recording")
     details.column_dimensions["A"].width, details.column_dimensions["B"].width = 20, 60
     for label, value in (
-        ("Cal event", event["id"]), ("Test name", event["name"]), ("Operator", event["operator"]),
+        ("Recording", event["id"]), ("Test name", event["name"]), ("Operator", event["operator"]),
         ("Notes", event["notes"]), ("Started", event["started"]), ("Last reading", event["last_reading"]),
         ("Rows", event["row_count"]), ("Instrument", event["model"]), ("Serial number", event["serial"]),
         ("Firmware", event["firmware"]), ("Range", event["range"]), ("Sensor type", event["sensor_type"]),
