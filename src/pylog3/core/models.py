@@ -38,13 +38,8 @@ class Identity:
     maximum: float | None = None  # top of the range in PSI, if known
 
     def warning(self, raw_psi: float) -> str:
-        """"over" at or above the maximum pressure, "near" within 5,000 psi of it, else "".
-
-        On a transducer under 10,000 psi that would be most of the range, so "near" is its top sixth.
-        """
-        top = self.maximum or 0
-        if top <= 0:
+        """"red" within 15% of the maximum pressure or above it, "yellow" within 25%, else ""."""
+        if not self.maximum or self.maximum <= 0:
             return ""
-        if raw_psi >= top * (1 - 1e-6):  # unit conversions round a little
-            return "over"
-        return "near" if raw_psi >= top - (5000 if top >= 10_000 else top / 6) else ""
+        share = raw_psi / self.maximum + 1e-6  # unit conversions round a little
+        return "red" if share >= 0.85 else "yellow" if share >= 0.75 else ""

@@ -51,7 +51,7 @@ class Settings:
     faults: bool = False
     slope_window: float = 2.0
     operator: str = ""
-    export_folder: str = ""
+    export_folder: str = ""  # used last
     # serial number -> unit the user confirmed against a reference
     confirmed_units: dict = field(default_factory=dict)
     window: list = field(default_factory=list)  # left, top, width and height in pixels
@@ -59,7 +59,7 @@ class Settings:
     columns: dict = field(default_factory=dict)  # table -> column widths, if the user changed them
 
     def __post_init__(self):
-        self.export_folder = self.export_folder or str(documents_folder() / "PyLog3")
+        self.export_folder = str(self.export_folder)
         self.interval = min(max(float(self.interval), 0.1), 10.0)
         self.timeout = min(max(float(self.timeout), 0.05), 5.0)
         self.slope_window = min(max(float(self.slope_window), 0.5), 60.0)

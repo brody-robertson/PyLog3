@@ -5,6 +5,7 @@
 import ctypes
 import json
 import time
+from ctypes import wintypes
 
 import dearpygui.dearpygui as dpg
 import pytest
@@ -13,6 +14,7 @@ import serial
 from pylog3.config import Settings
 from pylog3.core.models import LinkState
 from pylog3.drivers.additel161 import Additel161, Module
+from pylog3.services.exporter import export_name
 from pylog3.ui import app as app_module
 from pylog3.ui import native, panels, theme
 from tests.test_drivers import BASE, REAL, FakeSerial
@@ -109,7 +111,7 @@ def test_reading_shows_the_modules_decimals_and_warns_near_its_maximum(make_app)
     def script():
         yield 0.3
         app.on_connect()
-        for text, shown in (("24999.9", "24,999.9"), ("25000.0", "25,000.0"), ("30000.0", "30,000.0"), ("500.12", "500.12")):
+        for text, shown in (("22499.9", "22,499.9"), ("22500.0", "22,500.0"), ("25500.0", "25,500.0"), ("500.12", "500.12")):
             replies[MRMD] = f"1:F:MRMD:{text:>8}:PSI\0".encode()
             yield from until_shown("pressure", shown)
             color = dpg.get_item_configuration("pressure")["color"][:3]
@@ -121,9 +123,107 @@ def test_reading_shows_the_modules_decimals_and_warns_near_its_maximum(make_app)
         seen.append((dpg.get_value("pressure"), dpg.get_value("tare_text")))
 
     play(app, script)
-    assert seen[:4] == [("24,999.9", [*theme.CYAN]), ("25,000.0", [*theme.YELLOW]), ("30,000.0", [*theme.RED]),
+    assert seen[:4] == [("22,499.9", [*theme.CYAN]), ("22,500.0", [*theme.YELLOW]), ("25,500.0", [*theme.RED]),
                         ("500.12", [*theme.CYAN])]
     assert seen[4] == ("0.0", "TARE ACTIVE: 26,000.0 PSI")
+
+
+def test_export_asks_where_to_save(make_app, monkeypatch, tmp_path):
+    first, second = tmp_path / "first", tmp_path / "second"
+    first.mkdir()
+    second.mkdir()
+    answers = [None, OSError("no such place"), first / "a.csv", second / "b.pdf"]
+    app, asked, seen, opened = make_app(), [], [], []
+
+    def ask_save(owner, title, folder, name, label):  # in place of Windows' Save As window
+        asked.append((folder, name, label))
+        time.sleep(0.1)
+        answer = answers[len(asked) - 1]
+        if isinstance(answer, OSError):
+            raise answer
+        return answer
+
+    monkeypatch.setattr(native, "ask_save", ask_save)
+    monkeypatch.setattr(app_module, "documents_folder", lambda: "documents")
+    monkeypatch.setattr(app_module.os, "startfile", opened.append)
+
+    def script():
+        yield 0.3
+        app.on_connect()
+        yield 0.5
+        dpg.set_value("test_name", "Save as")
+        app.on_new_event()
+        yield 0.5
+        for kind in ("csv", "csv", "csv", "pdf"):
+            app.on_export(None, None, kind)
+            waiting = dpg.is_item_enabled("export_csv")  # the export buttons wait for an answer
+            end = time.monotonic() + 10
+            while app.busy and time.monotonic() < end:
+                yield 0.02
+            seen.append((waiting, dpg.is_item_enabled("export_csv"), dpg.get_value("alert"), app.settings.export_folder))
+            app.alert("")
+
+    play(app, script)
+    name = export_name(app.store.event(1))
+    assert asked == [("documents", f"{name}.csv", "CSV file")] * 3 + [(str(first), f"{name}.pdf", "PDF report")]
+    assert seen == [(False, True, "", ""), (False, True, "Export failed: no such place", ""),
+                    (False, True, "", str(first)), (False, True, "", str(second))]
+    assert [p.name for p in (*first.iterdir(), *second.iterdir())] == ["a.csv", "b.pdf"] and opened == [second / "b.pdf"]
+
+
+def cut_off(app) -> list[str]:
+    """What sticks out of its panel, or runs into the next cell of a table. The two big tables scroll instead."""
+    found = []
+    for panel in ("top", "left", "logging", "right", "bottom"):
+        edge = round(10 * app.scale) + dpg.get_item_state(panel)["content_region_avail"][0]
+        rows = [(edge, dpg.get_item_children(panel, 1))]
+        while rows:
+            limit, items = rows.pop()
+            for i, item in enumerate(items):
+                kind, state = dpg.get_item_type(item).split("::")[1], dpg.get_item_state(item)
+                if dpg.get_item_alias(item) in ("table", "events") or (kind == "mvTab" and not dpg.is_item_visible(item)):
+                    continue
+                if kind == "mvTableRow":
+                    cells = dpg.get_item_children(item, 1)
+                    starts = [dpg.get_item_state(cell)["pos"][0] for cell in cells[1:]]
+                    rows += [(end, [cell]) for cell, end in zip(cells, [*starts, edge])]
+                elif kind in ("mvGroup", "mvTabBar", "mvTab", "mvTable"):
+                    rows.append((limit, dpg.get_item_children(item, 1)))
+                elif state.get("visible") and "rect_size" in state and state["pos"][0] + state["rect_size"][0] > limit + 1:
+                    found.append(f"{panel}: {dpg.get_item_alias(item) or dpg.get_item_label(item) or dpg.get_value(item)}")
+    return found
+
+
+def test_nothing_is_cut_off_in_the_smallest_window(make_app):
+    replies, found = dict(REAL), {}
+    app = make_app(replies)
+    app.settings.unit = "mmHg"  # the longest numbers
+
+    def script():
+        yield 0.3
+        app.on_connect()
+        yield 0.5
+        app.on_tare()
+        replies[MRMD] = b"1:F:MRMD: 30000.0:PSI\0"
+        dpg.set_viewport_width(1)  # as narrow as Windows lets it be
+        yield 0.3
+        yield from [0] * 5  # frames
+        rect = wintypes.RECT()
+        ctypes.windll.user32.GetWindowRect(app.window, ctypes.byref(rect))
+        found["width"] = (rect.right - rect.left) / app.scale
+        tabs = dpg.get_item_children("bottom", 1)[0]
+        for tab in dpg.get_item_children(tabs, 1):
+            dpg.set_value(tabs, tab)
+            dpg.set_value("export_status", "Saved CalEvent0001_" + "long_name_" * 9 + ".xlsx")
+            yield from [0] * 5  # frames
+            found[dpg.get_item_label(tab)] = cut_off(app)
+        replies[MRMD] = serial.SerialException("ClearCommError failed (PermissionError(13, 'The device does not work.', None, 22))")
+        yield 0.3
+        found["unplugged"] = cut_off(app) + ([] if "ClearCommError" in dpg.get_value("state") else ["not unplugged"])
+
+    play(app, script)
+    assert found.pop("width") <= 527  # fits half a 1024 pixel wide screen
+    assert len(found) == 6 and not any(found.values()), found
 
 
 def widths(table) -> list[int]:
@@ -131,28 +231,39 @@ def widths(table) -> list[int]:
     return [dpg.get_item_state(cell)["content_region_avail"][0] for cell in dpg.get_item_children(row, 1)]
 
 
+def shared(shares, columns):
+    """The width of these columns, divided in the given proportions."""
+    return pytest.approx([share * sum(columns) / sum(shares) for share in shares], abs=1.5)
+
+
+def drag_divider(app, left):
+    """Imitate dragging the line between the two halves of the window."""
+    app.settings.columns[app.layout] = [left, 500]
+    panels.place_columns(app, "layout")
+    yield from [0] * 5  # frames
+    del app.settings.columns[app.layout]
+    left, right = widths("layout")
+    app.widths["layout"] = [left + 9, right - 9]  # in the frame before
+    yield from [0] * 2
+
+
 def test_window_and_columns_are_remembered_and_reset(make_app, tmp_path):
     scale, seen = native.enable_dpi(), {}
     place = native.opening_place([], scale)
     place = [place["x_pos"] + 7, place["y_pos"] + 5, place["width"], place["height"]]
-    columns = {"layout": [400, 1], "events": [1, 1, 1, 1, 1, 1], "table": ["damaged"]}
+    columns = {"layout": [500, 700], "events": [1, 1, 1, 1, 1, 1], "table": ["damaged"]}
     (tmp_path / "settings.json").write_text(json.dumps({"window": place, "columns": columns}))
     app = make_app()
 
     def change():
         yield 0.3
         seen["first"] = app.settings.window, widths("layout")[0], widths("table")
-        dpg.configure_item("layout_0", init_width_or_weight=420 * scale)  # as if dragged there
-        dpg.configure_item("layout", resizable=False)
-        yield 0.1
-        dpg.configure_item("layout", resizable=True)
+        yield from drag_divider(app, 420)
         ctypes.windll.user32.ShowWindow(app.window, 3)  # maximize
         yield 0.3
 
     play(app, change)
-    table = panels.WIDTHS["table"]
-    assert seen["first"][:2] == (place, round(400 * scale))
-    assert seen["first"][2] == pytest.approx([w * sum(seen["first"][2]) / sum(table) for w in table], abs=1.5)
+    assert seen["first"] == (place, round(500 * scale), shared(panels.WIDTHS["table"], seen["first"][2]))
     app = make_app()
 
     def reset():
@@ -168,11 +279,36 @@ def test_window_and_columns_are_remembered_and_reset(make_app, tmp_path):
 
     play(app, reset)
     assert seen["second"] == (True, round(420 * scale))
-    assert seen["restored"][0] == place and max(seen["restored"][1]) - min(seen["restored"][1]) <= 1
-    left, events = seen["reset"]
-    assert left == round(372 * scale) and events[2] > 3 * events[0]
+    assert seen["restored"] == (place, shared([1] * 6, seen["restored"][1]))
+    assert seen["reset"] == (round(372 * scale), shared(panels.WIDTHS["events"], seen["reset"][1]))
     saved = Settings.load(tmp_path / "settings.json")
     assert (saved.window, saved.maximized, saved.columns) == (place, False, {})
+
+
+def test_a_narrow_window_has_its_own_divider(make_app):
+    app, seen = make_app(), []
+
+    def resize(width):
+        dpg.set_viewport_width(round(width * app.scale))
+        yield 0.2
+        yield from [0] * 5  # frames
+        seen.append((app.layout, round(widths("layout")[0] / app.scale)))
+
+    def script():
+        yield 0.3
+        wide = dpg.get_viewport_width() / app.scale
+        yield from drag_divider(app, 420)
+        yield from resize(760)
+        yield from drag_divider(app, 300)
+        yield from resize(700)
+        yield from resize(wide)
+        yield from resize(760)
+        app.on_reset_columns()
+        yield from resize(700)
+        yield from resize(wide)
+
+    play(app, script)
+    assert seen == [("narrow", 240), ("narrow", 300), ("layout", 420), ("narrow", 300), ("narrow", 240), ("layout", 372)]
 
 
 @pytest.mark.parametrize("saved", [[-9000, 50, 1300, 900], [50, -900, 1300, 900], [0, 0, 90_000, 900]])
@@ -184,12 +320,14 @@ def test_unusable_database_is_reported(tmp_path):
     app = app_module.App(tmp_path / "settings.json", tmp_path / "missing" / "PyLog3.db")
     alerts = []
 
-    def on_frame(_):
-        alerts.append(dpg.get_value("alert"))
-        dpg.stop_dearpygui()
+    def script():
+        for tab in ("tab_data", "tab_events"):
+            dpg.set_value(dpg.get_item_children("bottom", 1)[0], tab)
+            yield from [0] * 5  # frames
+            alerts.append(dpg.get_value("alert"))
 
-    app.run(on_frame)
-    assert "Cannot use the database" in alerts[0]
+    play(app, script)
+    assert len(alerts) == 2 and all("Cannot use the database" in alert for alert in alerts), alerts
 
 
 def test_window_has_its_icons(make_app, monkeypatch):

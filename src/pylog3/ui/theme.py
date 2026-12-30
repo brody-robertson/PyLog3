@@ -14,6 +14,8 @@ YELLOW = (255, 221, 51)
 ASSETS = Path(__file__).parent.parent / "assets"
 FONT_FILE = ASSETS / "fonts" / "CascadiaMono.ttf"
 ICON_FILE = ASSETS / "icon.ico"  # made from docs/icon.svg
+BIG_FONTS = ("font_50", "font_44", "font_38", "font_32")  # for the current pressure: the largest that fits
+LEAST_HALF = 240  # narrowest left or right half of the window, before display scaling. Everything still fits.
 
 
 def load_fonts(scale: float) -> None:
@@ -23,7 +25,8 @@ def load_fonts(scale: float) -> None:
     with dpg.font_registry():
         dpg.add_font(str(ui), round(17 * scale), tag="font_ui")
         dpg.add_font(str(FONT_FILE), round(15 * scale), tag="font_mono")
-        dpg.add_font(str(FONT_FILE), round(50 * scale), tag="font_big")
+        for tag in BIG_FONTS:
+            dpg.add_font(str(FONT_FILE), round(int(tag[-2:]) * scale), tag=tag)
     dpg.bind_font("font_ui")
 
 
@@ -62,6 +65,7 @@ def build_themes(scale: float) -> None:
                 dpg.add_theme_color(key, value)
             for key, value in styles.items():
                 dpg.add_theme_style(key, *(round(v * scale) for v in value))
+            dpg.add_theme_style(dpg.mvStyleVar_SelectableTextAlign, 0, 0.5)  # level with the other texts of a table row
         for kind in (dpg.mvButton, dpg.mvCombo, dpg.mvInputText, dpg.mvInputInt, dpg.mvInputFloat, dpg.mvCheckbox):
             with dpg.theme_component(kind, enabled_state=False):
                 dpg.add_theme_color(dpg.mvThemeCol_Text, DISABLED)
@@ -75,10 +79,10 @@ def build_themes(scale: float) -> None:
         _button_theme(f"button_{name}", color)
     _button_theme("button_gray", (74, 85, 101), TEXT)
     # The left and right halves of the window are two table columns. Dear PyGui takes their least width
-    # from the frame padding (set in panels.limit_halves), so the halves need the normal padding back.
-    for tag, frame, cell in (("layout", (1, 0), (4, 0)), ("half", (8, 5), (4, 2))):
+    # from the frame padding, so the halves themselves need the normal padding back.
+    for tag, frame, cell in (("layout", (LEAST_HALF, 0), (4, 0)), ("half", (8, 5), (4, 2))):
         with dpg.theme(tag=f"theme_{tag}"), dpg.theme_component(dpg.mvAll):
-            dpg.add_theme_style(dpg.mvStyleVar_FramePadding, *(round(v * scale) for v in frame), tag=f"padding_{tag}")
+            dpg.add_theme_style(dpg.mvStyleVar_FramePadding, *(round(v * scale) for v in frame))
             dpg.add_theme_style(dpg.mvStyleVar_CellPadding, *(round(v * scale) for v in cell))
     with dpg.theme(tag="theme_trace"), dpg.theme_component(dpg.mvLineSeries):
         dpg.add_theme_color(dpg.mvPlotCol_Line, CYAN, category=dpg.mvThemeCat_Plots)

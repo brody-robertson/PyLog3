@@ -17,10 +17,9 @@ from pylog3.ui.app import App
 
 
 def run(folder: Path) -> int:
-    settings = folder / "settings.json"
-    settings.unlink(missing_ok=True)
-    database = folder / "PyLog3.db"
-    database.unlink(missing_ok=True)
+    settings, database, xlsx, pdf = (folder / name for name in ("settings.json", "PyLog3.db", "export.xlsx", "report.pdf"))
+    for file in (settings, database, xlsx, pdf):
+        file.unlink(missing_ok=True)
     app = App(settings, database)
     app.settings.simulate = True
     checks: dict[str, bool] = {}
@@ -66,14 +65,12 @@ def run(folder: Path) -> int:
         checks["rows_complete"] = abs(len(times) - (times[-1] / 0.1 + 1)) <= 1
         app.on_select(None, None, 1)
         checks["pick_event"] = app.selected == 1 and "#1 " in dpg.get_value("export_status")
-        app.start_export(app.selected, folder / "export", ".xlsx")
+        app.start_export(app.selected, xlsx)
         yield 1.5
-        exports = list(folder.glob("export*.xlsx"))
-        checks["xlsx"] = bool(exports) and load_workbook(exports[-1])["Data 1"].max_row == len(times) + 1
-        app.start_export(app.selected, folder / "report", ".pdf")
+        checks["xlsx"] = xlsx.exists() and load_workbook(xlsx)["Data 1"].max_row == len(times) + 1
+        app.start_export(app.selected, pdf)
         yield 1
-        reports = list(folder.glob("report*.pdf"))
-        checks["report"] = bool(reports) and reports[-1].read_bytes().startswith(b"%PDF")
+        checks["report"] = pdf.exists() and pdf.read_bytes().startswith(b"%PDF")
         app.on_connect()
         yield 1
         checks["disconnected"] = app.state is LinkState.DISCONNECTED and app.acq is None

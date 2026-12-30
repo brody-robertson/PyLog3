@@ -1,16 +1,18 @@
 # SPDX-FileCopyrightText: 2026 brody-robertson
 # SPDX-License-Identifier: GPL-3.0-only
-"""What Dear PyGui leaves to Windows: display scale, title bar, icon and the window's place."""
+"""What Dear PyGui leaves to Windows: display scale, title bar, icon, the window's place and Save As."""
 
 import ctypes
 import os
+import uuid
 from ctypes import wintypes
+from pathlib import Path
 
 import dearpygui.dearpygui as dpg
 
 from pylog3.ui import theme
 
-SIZE, SMALLEST = (1280, 860), (1040, 780)  # before display scaling
+SIZE, SMALLEST = (1280, 860), (526, 780)  # before display scaling. The smallest fits half a 1024 pixel wide screen.
 
 
 def enable_dpi() -> float:
@@ -101,3 +103,45 @@ def note_place(window: wintypes.HWND | None, settings) -> None:
 
 def maximize(window: wintypes.HWND | None) -> None:
     ctypes.windll.user32.ShowWindow(window, 3)  # SW_MAXIMIZE
+
+
+# --------------------------------------------------------------------- Save As
+def _method(index: int, *types):
+    """A COM method, by its place in the interface. If the call fails, it raises OSError."""
+    return ctypes.WINFUNCTYPE(ctypes.HRESULT, *types)(index, "")
+
+
+def ask_save(owner: wintypes.HWND | None, title: str, folder: str, name: str, label: str) -> Path | None:
+    """Windows' own Save As window: the chosen file, or None if cancelled. label describes the type of file.
+
+    It adds a missing suffix and asks before replacing a file. It waits for the user, so call it off the UI thread.
+    """
+    text, any_pointer, number = wintypes.LPCWSTR, ctypes.c_void_p, wintypes.DWORD
+    dialog, start, choice, path = (any_pointer() for _ in range(4))
+    save_dialog, its_interface, shell_item = (uuid.UUID(n).bytes_le for n in (
+        "C0B4E2F3-BA21-4773-8DBA-335EC946EB8B", "84BCCD23-5FDE-4CDB-AEA4-AF64B83D78AB", "43826D1E-E718-42EE-BC55-A1E261C37BFE"))
+    suffix = Path(name).suffix
+    ctypes.oledll.ole32.CoInitializeEx(None, 2)  # single-threaded, as this window needs
+    try:
+        ctypes.oledll.ole32.CoCreateInstance(save_dialog, None, 1, its_interface, ctypes.byref(dialog))
+        ctypes.oledll.shell32.SHCreateItemFromParsingName(text(folder), None, shell_item, ctypes.byref(start))
+        _method(4, number, any_pointer)(dialog, 1, (text * 2)(label, f"*{suffix}"))  # SetFileTypes
+        # Ask before replacing, only this type, keep the current folder, real files only, folder must exist, not read-only.
+        _method(9, number)(dialog, 0x2 | 0x4 | 0x8 | 0x40 | 0x800 | 0x8000)  # SetOptions
+        _method(12, any_pointer)(dialog, start)  # SetFolder
+        _method(15, text)(dialog, name)  # SetFileName
+        _method(17, text)(dialog, title)  # SetTitle
+        _method(22, text)(dialog, suffix[1:])  # SetDefaultExtension
+        _method(3, wintypes.HWND)(dialog, owner)  # Show, until the user is done
+        _method(20, any_pointer)(dialog, ctypes.byref(choice))  # GetResult
+        _method(5, number, any_pointer)(choice, 0x80058000, ctypes.byref(path))  # GetDisplayName: its full path
+        return Path(ctypes.wstring_at(path.value))
+    except OSError as exc:
+        if exc.winerror == -2147023673:  # cancelled
+            return None
+        raise
+    finally:
+        ctypes.windll.ole32.CoTaskMemFree(path)
+        for item in filter(None, (choice, start, dialog)):
+            ctypes.WINFUNCTYPE(wintypes.ULONG)(2, "Release")(item)
+        ctypes.windll.ole32.CoUninitialize()

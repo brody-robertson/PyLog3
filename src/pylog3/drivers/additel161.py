@@ -179,7 +179,7 @@ class Module:
 
     @property
     def label(self) -> str:
-        return f"Additel 161   SN {self.serial}   ({self.port})"
+        return f"ADT161 SN {self.serial} ({self.port})"
 
 
 def find_module(port: str, address: int, bauds=BAUD_RATES, serial_factory=serial.Serial) -> Module | None:

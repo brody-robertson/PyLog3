@@ -14,7 +14,7 @@ calibration events in SQLite and exports to CSV/XLSX.
 - Numbered calibration events, each exportable to CSV or XLSX
 - One-page PDF report with a graph and statistics
 - Survives a cable unplug: reconnects and records the gap
-- Adjustable layout that is remembered, like the window's size and position
+- Adjustable, remembered layout that also fits half a screen
 - Simulation Mode, so you can try everything without hardware
 - One portable `.exe`, with its database beside it
 
@@ -31,8 +31,7 @@ The `.exe` is not code-signed, so Windows SmartScreen may warn the first time.
 
 ## Try it without hardware
 
-1. Leave **Simulation Mode** ticked and press **Connect**. A 0-30,000 psi test runs in a loop. It goes just
-   over the maximum for a few seconds, to show the red warning.
+1. Leave **Simulation Mode** ticked and press **Connect**. A 0-30,000 psi test runs in a loop.
 2. Enter a test name and press **New Cal Event**. Logging starts at once.
 3. Tick **Simulate faults** before connecting to see timeouts and unplugs handled.
 
@@ -63,11 +62,13 @@ its ADT226Ex or ADT227Ex. Do not use one with a PC in a hazardous area.
 - **Layout.** Drag the line between the left and right halves to resize them. The current pressure and cal event
   sections always share one width. The column edges in the tables can be dragged too. **Reset Column Sizes** on the
   About tab restores all default widths.
+- **Half a screen.** Snap the window to one side of the screen, for example with Win+Left. Its parts rearrange to fit,
+  and the tables scroll sideways. A narrow window remembers its own place for the line between the halves.
 - **Decimals.** Pressures have as many decimals as the transducer sends: one if it reports 500.1, two if it reports
   500.12. In another unit they have just enough to show each step. Exports and reports do the same.
-- **Maximum pressure.** The current pressure turns yellow within 5,000 psi of the transducer's maximum, and red at or
-  above it. On a transducer under 10,000 psi, yellow starts at the top sixth of its range. The color goes by the
-  pressure before tare, and never changes if the module does not report its range.
+- **Maximum pressure.** The current pressure turns yellow within 25% of the transducer's maximum, and red within 15%.
+  On a 30,000 psi transducer, yellow starts at 22,500 psi and red at 25,500 psi. The color goes by the pressure before
+  tare, and never changes if the module does not report its range.
 
 ## Calibration events
 
@@ -78,9 +79,10 @@ its ADT226Ex or ADT227Ex. Do not use one with a PC in a hazardous area.
   every reading keeps the ones used at the time.
 - Operator and notes are saved when the event starts.
 - An event belongs to one module. A different module, or a restart of PyLog3, needs a new event.
-- To report or export, open the **Cal Events** tab, click an event (each shows its start date and time) and press:
-  - **Create Report** for a one-page landscape PDF with the test details, a graph, and the maximum, minimum, average, start and
-    end pressures. It opens when it is ready.
+- To report or export, open the **Cal Events** tab, click an event (each shows its start date and time) and press one
+  of the buttons. Windows then asks where to save the file, starting in the folder you used last.
+  - **Create Report** for a one-page landscape PDF with the test details, a graph, and the maximum, minimum, average,
+    start and end pressures. It opens when it is ready.
   - **Export CSV** or **Export XLSX** for every reading. The XLSX also has a sheet with the operator, notes and
     instrument details.
 - Events can be reported and exported while logging.

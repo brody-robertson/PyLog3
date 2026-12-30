@@ -24,20 +24,11 @@ def export_name(event) -> str:
     return "_".join(filter(None, (f"CalEvent{event['id']:04d}", name, stamp)))
 
 
-def unique_path(path: Path) -> Path:
-    n, candidate = 2, path
-    while candidate.exists():
-        candidate = path.with_name(f"{path.stem}_{n}{path.suffix}")
-        n += 1
-    return candidate
-
-
 def export(store: Store, event_id: int, target: Path) -> Path:
-    """Returns the path written; an existing file is never overwritten."""
+    """Write the kind of file that target's suffix names, replacing an existing one only when complete."""
     event = store.event(event_id)
     step = store.step(event)
     rows = (format_row(event["name"], r, step) for r in store.samples(event_id, event["row_count"]))
-    target = unique_path(target)
     partial = target.with_name(target.name + ".partial")
     try:
         if target.suffix.lower() == ".pdf":
@@ -49,7 +40,10 @@ def export(store: Store, event_id: int, target: Path) -> Path:
                 writer = csv.writer(out)
                 writer.writerow(COLUMNS)
                 writer.writerows(rows)
-        os.rename(partial, target)
+        try:
+            os.replace(partial, target)
+        except PermissionError:
+            raise PermissionError(f"{target.name} is open in another program. Close it there, or save under another name.") from None
     finally:
         partial.unlink(missing_ok=True)
     return target

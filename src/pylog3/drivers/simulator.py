@@ -9,11 +9,10 @@ from pylog3.core.models import Identity
 from pylog3.drivers.base import LinkError, ReadTimeout
 
 MAXIMUM = 30_000
-# (duration s, end pressure psi); pressure moves linearly within a step. It goes just over the
-# maximum for a few seconds, to show the warning.
+# (duration s, end pressure psi); pressure moves linearly within a step.
 PROFILE = (
     (4, 0), (12, 10_000), (8, 9_985), (12, 20_000), (8, 19_965),
-    (14, 30_050), (30, 29_700), (6, 0), (6, 0),
+    (14, 30_000), (30, 29_700), (6, 0), (6, 0),
 )
 CYCLE = sum(d for d, _ in PROFILE)
 

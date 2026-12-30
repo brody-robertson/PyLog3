@@ -175,4 +175,4 @@ def test_simulator_profile():
     noisy = Simulator(clock=lambda: 10.0)
     noisy.open()
     assert all(v == round(v, 1) for v in (noisy.read_psi() for _ in range(50)))  # one decimal, like a real module
-    assert sim.identify().maximum < max(values)
+    assert sim.identify().maximum == max(values) == 30_000

@@ -16,7 +16,7 @@ import dearpygui.dearpygui as dpg
 from serial.tools import list_ports
 
 from pylog3 import __version__
-from pylog3.config import APP_DIR, Settings, database_path
+from pylog3.config import APP_DIR, Settings, database_path, documents_folder
 from pylog3.core import units
 from pylog3.core.history import History
 from pylog3.core.models import Identity, LinkState, Sample
@@ -34,7 +34,7 @@ STATE_COLORS = {
     LinkState.DISCONNECTED: theme.GRAY, LinkState.CONNECTING: theme.AMBER, LinkState.CONNECTED: theme.GREEN,
     LinkState.RECONNECTING: theme.AMBER, LinkState.ERROR: theme.RED,
 }
-PRESSURE_COLORS = {"": theme.CYAN, "near": theme.YELLOW, "over": theme.RED}  # by Identity.warning
+PRESSURE_COLORS = {"": theme.CYAN, "yellow": theme.YELLOW, "red": theme.RED}  # by Identity.warning
 
 
 class App:
@@ -64,7 +64,8 @@ class App:
         self._table_rows = -1
         self.scale = 1.0
         self.window = None  # its Windows handle
-        self._new_columns = set(panels.WIDTHS)  # tables not drawn since their columns were set
+        self.layout = "layout"  # or "narrow": which widths the halves of the window use
+        self.widths: dict[str, list | None] = {}  # table -> column widths in the last frame, None if set but not drawn yet
         self._saved: dict | None = None  # settings as last written
         self._save_due = 0.0
 
@@ -89,8 +90,8 @@ class App:
                 self.on_scan()
             self.refresh_events()
             self.refresh_controls()
+            dpg.render_dearpygui_frame()  # everything gets its size here, and it would undo a maximized start
             if self.settings.maximized:
-                dpg.render_dearpygui_frame()  # the first frame would undo it
                 native.maximize(self.window)
             while dpg.is_dearpygui_running():
                 self._guard(self._layout)
@@ -115,28 +116,24 @@ class App:
     def save_settings(self) -> None:
         """Called every two seconds too, as Windows can shut down without closing PyLog3 first."""
         self._save_due = time.monotonic() + 2
-        for table in panels.WIDTHS.keys() - self._new_columns:
-            panels.note_columns(self, table)
         state = asdict(self.settings)
         if state != self._saved:
             self._saved = state
             self.settings.save(self.settings_path)
 
     def _layout(self) -> None:
-        """Runs right after a frame: keep track of the window and the columns the user can move."""
-        for table in [t for t in self._new_columns if dpg.is_item_visible(t)]:
-            panels.default_columns(self, table, resizable=True)
-            self._new_columns.remove(table)
-        panels.limit_halves(self)
+        """Runs right after a frame: fit the panels, and keep track of what the user moves."""
+        for table in filter(dpg.is_item_visible, panels.TABLES):
+            panels.follow_columns(self, table)
+        panels.fit(self)
         native.note_place(self.window, self.settings)
         if time.monotonic() >= self._save_due:
             self.save_settings()
 
     def on_reset_columns(self) -> None:
         self.settings.columns = {}
-        for table in panels.WIDTHS:
-            panels.default_columns(self, table, resizable=False)  # until it is next drawn
-            self._new_columns.add(table)
+        for table in panels.TABLES:
+            panels.place_columns(self, table)
 
     def _guard(self, step) -> None:
         try:
@@ -245,6 +242,17 @@ class App:
             self.say("No transducer found. Check the cable, then press Scan Ports.")
         self.alert(f"Port scan failed: {error}" if error else
                    "" if modules or not problems else f"Could not check every port: {'; '.join(problems)}")
+        self.refresh_controls()
+
+    def _got_save_as(self, choice, error) -> None:
+        self.busy.discard("save_as")
+        event_id, target = choice or (None, None)
+        if error:
+            self.alert(f"Export failed: {error}")
+        elif target:  # else cancelled
+            self.settings.export_folder = str(target.parent)
+            self.open_report = target.suffix.lower() == ".pdf"
+            self.start_export(event_id, target)
         self.refresh_controls()
 
     def _got_export(self, path, error) -> None:
@@ -441,14 +449,12 @@ class App:
             self.selected = events[0]["id"]  # newest
         dpg.delete_item("events", children_only=True, slot=1)
         if not events:
-            with dpg.table_row(parent="events"):  # the column widths are read from the first row
-                for _ in panels.WIDTHS["events"]:
-                    dpg.add_text("")
+            panels.blank_event()
         for e in events:
             instrument = f"{e['model']} {e['serial']}"
             with dpg.table_row(parent="events"):
                 dpg.add_selectable(label=str(e["id"]), tag=f"event_{e['id']}", span_columns=True, user_data=e["id"],
-                                   callback=self.on_select, default_value=e["id"] == self.selected)
+                                   height=round(27 * self.scale), callback=self.on_select, default_value=e["id"] == self.selected)
                 dpg.add_text(event_time(e))
                 dpg.add_text(e["name"])
                 dpg.add_text(f"{e['row_count']:,}", tag=f"event_rows_{e['id']}")
@@ -471,27 +477,25 @@ class App:
             text = f"Selected: #{event['id']}  {event_time(event)}"
         dpg.set_value("export_status", text)
 
-    def on_export_dialog(self, sender, app_data, user_data) -> None:
+    def on_export(self, sender, app_data, kind) -> None:
+        """Ask where to save the selected event."""
         try:
             event = self.store.event(self.selected)
-            Path(self.settings.export_folder).mkdir(parents=True, exist_ok=True)
         except (sqlite3.Error, OSError, LookupError) as exc:
             self.alert(f"Cannot export: {exc}")
             return
-        dpg.configure_item(user_data, default_path=self.settings.export_folder, default_filename=export_name(event),
-                           user_data=event["id"])
-        dpg.show_item(user_data)
+        self._guard(self._show_selected)  # instead of what was saved last
+        title, label = panels.EXPORTS[kind]
+        name, folder = f"{export_name(event)}.{kind}", self.settings.export_folder
 
-    def on_export(self, sender, app_data, user_data) -> None:
-        target = Path(app_data["file_path_name"])
-        self.settings.export_folder = str(target.parent)
-        suffix = "." + sender_name(sender).removeprefix("dlg_")
-        self.open_report = suffix == ".pdf"
-        self.start_export(user_data, target, suffix)
+        def ask():
+            """Off the UI thread, so the readings keep coming. A network folder can take long to answer too."""
+            place = folder if folder and Path(folder).is_dir() else str(documents_folder())  # none yet, or it is gone
+            return event["id"], native.ask_save(self.window, title, place, name, label)
 
-    def start_export(self, event_id: int, target: Path, suffix: str) -> None:
-        if target.suffix.lower() != suffix:
-            target = target.with_name(target.name + suffix)
+        self._background("save_as", ask)
+
+    def start_export(self, event_id: int, target: Path) -> None:
         self._background("export", lambda: export(self.store, event_id, target))
 
     def on_plot_option(self) -> None:
@@ -545,7 +549,7 @@ class App:
             "new_event": self.state is LinkState.CONNECTED,
             "log": logging_on or (self.state is LinkState.CONNECTED and self.logger.event is not None),
             **dict.fromkeys(("export_pdf", "export_csv", "export_xlsx"),
-                            self.selected is not None and "export" not in self.busy),
+                            self.selected is not None and not self.busy & {"export", "save_as"}),
         }
         for tag, value in enabled.items():
             dpg.configure_item(tag, enabled=value)
@@ -621,19 +625,16 @@ class App:
                 dpg.set_axis_limits("y", low - pad, high + pad)
 
     def _draw_hover(self) -> None:
-        text = ""
-        if self.origin and dpg.is_item_hovered("plot"):
-            point = self.history.nearest(dpg.get_plot_mouse_pos()[0])
-            if point:
-                t, psi = point
-                clock = self.origin.timestamp + timedelta(seconds=t)
-                text = f"{clock:%H:%M:%S}.{clock.microsecond // 1000:03d}  {t:.2f} s  {self._fmt(psi - self.tare)} {self.settings.unit}"
-        dpg.set_value("hover", text)
+        """Label the reading under the mouse."""
+        point = self.history.nearest(dpg.get_plot_mouse_pos()[0]) if self.origin and dpg.is_item_hovered("plot") else None
+        if point:
+            t, psi = point
+            clock = self.origin.timestamp + timedelta(seconds=t)
+            unit, psi = self.settings.unit, psi - self.tare
+            text = f"{self._fmt(psi)} {unit}\n{t:.2f} s\n{clock:%H:%M:%S}.{clock.microsecond // 1000:03d}"
+            dpg.configure_item("hover", label=text, default_value=(t, units.from_psi(psi, unit)))
+        dpg.configure_item("hover", show=bool(point))
 
 
 def event_time(event) -> str:
     return event["started"][:19].replace("T", " ")
-
-
-def sender_name(sender) -> str:
-    return dpg.get_item_alias(sender) if isinstance(sender, int) else sender

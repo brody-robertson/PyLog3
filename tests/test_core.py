@@ -32,12 +32,12 @@ def test_decimals_follow_the_transducer(psi, unit, step, text):
 
 
 @pytest.mark.parametrize("maximum,psi,level", [
-    (30_000, 24_999.9, ""), (30_000, 25_000, "near"), (30_000, 29_999.9, "near"), (30_000, 30_000, "over"), (30_000, 36_000, "over"),
-    (600, 499.9, ""), (600, 500, "near"), (600, 600, "over"),  # small range: its top sixth
-    (units.to_psi(206.8427, "MPa"), units.to_psi(2068.427, "bar"), "over"),
+    (30_000, 22_499.9, ""), (30_000, 22_500, "yellow"), (30_000, 25_499.9, "yellow"), (30_000, 25_500, "red"), (30_000, 36_000, "red"),
+    (600, 449.9, ""), (600, 450, "yellow"), (600, 509.9, "yellow"), (600, 510, "red"), (600, -15, ""),
+    (units.to_psi(200, "MPa"), units.to_psi(1500, "bar"), "yellow"), (units.to_psi(200, "MPa"), units.to_psi(1700, "bar"), "red"),
     (None, 99_999, ""), (0, 0, ""),
 ])
-def test_warning_near_and_over_the_maximum(maximum, psi, level):
+def test_yellow_within_25_and_red_within_15_percent_of_the_maximum(maximum, psi, level):
     assert Identity("Additel 161", "1", maximum=maximum).warning(psi) == level
 
 

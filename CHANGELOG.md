@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.1.3 - 2026-12-30
+
+- The window can be as narrow as half a screen, so it can be snapped to one side. Its parts rearrange to fit, and the
+  tables scroll sideways.
+- The line between the left and right halves can be dragged further to both sides. A narrow window remembers its own
+  place for it.
+- Reports and exports are saved with the standard Windows Save As window, which starts in the folder used last. An
+  existing file is replaced if you confirm it.
+- The current pressure turns yellow within 25% of the transducer's maximum, and red within 15%.
+- The reading under the mouse is shown beside it in the plot.
+
+To update from an older version, close PyLog3 and replace `PyLog3.exe`. Keep `PyLog3.db`, which holds your calibration
+events.
+
 ## 0.1.2 - 2026-12-30
 
 - Drag the line beside the current pressure and cal event sections to change their width. The columns of the Live Data

@@ -84,7 +84,12 @@ def test_event_is_stored_and_exported(store, tmp_path):
     assert data[1]["pressure"] == data[1]["raw_psi"] == "" and data[1]["status"].startswith("GAP")
     assert (data[2]["pressure"], data[2]["unit"], data[2]["raw_psi"]) == ("1.000", "bar", "24.5")
     assert (data[3]["pressure"], data[3]["unit"], data[3]["tare_psi"]) == ("5.0", "PSI", "0.0")
-    assert export(store, 1, path).name == "e_2.csv"  # never overwrites
+    written = path.read_bytes()
+    path.write_text("older")
+    with path.open(), pytest.raises(PermissionError, match="e.csv is open in another program"):
+        export(store, 1, path)
+    assert path.read_text() == "older"
+    assert export(store, 1, path).read_bytes() == written  # replaced: Windows has asked the user first
 
     book = load_workbook(export(store, 1, tmp_path / "e.xlsx"))
     info = {r[0].value: r[1].value for r in book["Cal Event"]}
