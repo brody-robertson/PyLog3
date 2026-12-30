@@ -556,7 +556,7 @@ class App:
         connect = {LinkState.CONNECTED: "green", LinkState.ERROR: "red", LinkState.DISCONNECTED: "gray"}
         dpg.configure_item("connect", label="Connect" if idle else "Disconnect")
         dpg.bind_item_theme("connect", f"button_{connect.get(self.state, 'amber')}")
-        dpg.configure_item("log", label="Start Logging" if self.logger.event and not logging_on else "Stop Logging")
+        dpg.configure_item("log", label="Start Recording" if self.logger.event and not logging_on else "Stop Recording")
         dpg.bind_item_theme("log", "button_amber" if logging_on else 0)
         dpg.bind_item_theme("new_event", "button_cyan" if enabled["new_event"] else 0)
         dpg.configure_item("sim_badge", show=sim and not idle)

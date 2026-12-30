@@ -75,8 +75,8 @@ its ADT226Ex or ADT227Ex. Do not use one with a PC in a hazardous area.
 - **New Recording** ends the current recording and starts logging into a new, numbered one. Pressed while logging, it
   switches between two readings, so nothing is lost. Statistics restart with each recording.
 - Average, rate, sample count and elapsed time cover logged readings only. Minimum and maximum are always live.
-- **Stop Logging / Start Logging** pauses and resumes the same recording. Unit and tare can be changed while stopped;
-  every reading keeps the ones used at the time.
+- **Stop Recording / Start Recording** pauses and resumes the same recording. Unit and tare can be changed while
+  stopped; every reading keeps the ones used at the time.
 - Operator and notes are saved when the recording starts.
 - A recording belongs to one module. A different module, or a restart of PyLog3, needs a new recording.
 - To report or export, open the **Recordings** tab, click a recording (each shows its start date and time) and press one

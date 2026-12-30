@@ -193,7 +193,7 @@ def _logging(app, px) -> None:
         dpg.add_input_text(tag="operator", hint="Operator", default_value=app.settings.operator, width=px(120), callback=app.on_setting)
         dpg.add_input_text(tag="notes", hint="Notes", width=-1)
     dpg.add_button(label="New Recording", tag="new_event", width=-1, height=px(36), callback=app.on_new_event)
-    dpg.add_button(label="Stop Logging", tag="log", width=-1, callback=app.on_log)
+    dpg.add_button(label="Stop Recording", tag="log", width=-1, callback=app.on_log)
     dpg.add_text("No recording yet", tag="log_text", color=theme.MUTED, wrap=0)
 
 
